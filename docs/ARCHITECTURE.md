@@ -1,9 +1,9 @@
 # Nidly — Architecture
 
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
-> backend .NET 10, frontend React + TypeScript, PostgreSQL recommandé, sécurité maximale.
+> backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-07
+> Dernière mise à jour : 2026-12-08
 
 ---
 
@@ -11,9 +11,12 @@
 
 - **Quatre couches** : présentation, application, domaine, infrastructure.
 - **Les dépendances vont vers le domaine.** Le domaine ne dépend de rien; l'infrastructure implémente des interfaces définies par l'application.
+- **Plusieurs garderies sur une même plateforme** (multi-locataire). Une garderie a plusieurs installations; un employé peut travailler dans plusieurs installations, avec un rôle dans chacune (section 4).
 - **Un monolithe modulaire** : une seule API déployée, découpée à l'intérieur par fonctionnalité (F1 à F8 du plan). Pas de microservices.
 - **Deux points d'entrée** dans la couche présentation : l'API web (`Nidly.Api`) et un processus de tâches de fond (`Nidly.Worker`) qui traite les médias à part, avec le moins de droits possible.
-- **L'autorisation se décide dans la couche application**, à partir d'une matrice de permissions écrite une seule fois dans le code, puis renforcée par la base de données (Row-Level Security). Toute requête est **refusée par défaut**.
+- **Des droits fixes, des rôles configurables.** La liste des droits est fixée dans le code (un droit par action). Les rôles sont des données : l'administrateur de la solution les crée et leur attribue des droits dans une page, comme dans un CRM (section 5). Des garde-fous codés empêchent qu'un rôle de parent reçoive un droit interne, même par erreur.
+- **L'autorisation se décide dans la couche application**, puis elle est renforcée par la base de données. Toute requête est **refusée par défaut**.
+- **PostgreSQL derrière une abstraction** : l'application ne connaît que des interfaces; tout ce qui est propre à PostgreSQL vit dans un seul projet de l'infrastructure (section 8).
 - **Chaque public a ses propres modèles de lecture** : un parent ne reçoit jamais un objet qui pourrait contenir une note au dossier ou les coordonnées d'un autre tuteur.
 - **Des tests d'architecture** font échouer la CI si une couche viole les règles de dépendance.
 
@@ -59,13 +62,15 @@ flowchart TB
 | `Nidly.Domain` | rien (seulement la bibliothèque standard .NET) |
 | `Nidly.Application` | `Nidly.Domain` |
 | `Nidly.Infrastructure` | `Nidly.Application`, `Nidly.Domain` |
-| `Nidly.Api`, `Nidly.Worker` | `Nidly.Application`; `Nidly.Infrastructure` **seulement** dans `Program.cs` pour l'injection de dépendances (racine de composition) |
+| `Nidly.Infrastructure.PostgreSql` | `Nidly.Infrastructure` (et lui seul référence Npgsql) |
+| `Nidly.Api`, `Nidly.Worker` | `Nidly.Application`; les projets d'infrastructure **seulement** dans `Program.cs` pour l'injection de dépendances (racine de composition) |
 
 Ces règles sont vérifiées par des **tests d'architecture** (ArchUnitNET ou NetArchTest), qui vérifient aussi que :
 
 - les types de `Nidly.Domain` n'utilisent ni EF Core, ni ASP.NET Core, ni `System.Net.Http`;
 - aucun point de terminaison n'utilise directement un `DbContext` ou un dépôt;
-- toute requête de l'application déclare une permission (section 4);
+- aucun projet hors de `Nidly.Infrastructure*` ne référence EF Core, et aucun hors de `Nidly.Infrastructure.PostgreSql` ne référence Npgsql (section 8);
+- toute requête de l'application déclare un droit (section 5);
 - aucun modèle de lecture destiné aux parents ne référence `NoteDossier` ni les coordonnées d'un tuteur.
 
 ---
@@ -81,7 +86,8 @@ Nidly/
 ├── src/
 │   ├── Nidly.Domain/
 │   │   ├── Commun/              # Entite, ObjetValeur, EvenementDomaine, Resultat, Identifiants typés
-│   │   ├── Structure/           # F1 : Organisation, Installation, Groupe, GroupeEphemere, Membre du personnel
+│   │   ├── Plateforme/          # Garderie, Compte, Affectation, Role, Droit, Portee (+ garde-fous)
+│   │   ├── Structure/           # F1 : Installation, Groupe, GroupeEphemere
 │   │   ├── Enfants/             # F1-F2 : Enfant, Tuteur, LienTuteur, Allergie, Consentement
 │   │   ├── Presences/           # F3 : Prevision, Presence, JourneeValidee
 │   │   ├── Journal/             # F4 : Critere, Observation, MotDuPersonnel
@@ -91,17 +97,18 @@ Nidly/
 │   │   └── NotesDossier/        # F8 : agrégat séparé, jamais lié aux modèles parents
 │   ├── Nidly.Application/
 │   │   ├── Commun/
-│   │   │   ├── Autorisation/    # Permission, MatricePermissions, IPorteeResolver, décorateur d'autorisation
+│   │   │   ├── Autorisation/    # ExigeDroit, IPorteeResolver, décorateur d'autorisation, cache des droits
 │   │   │   ├── Validation/      # décorateur de validation
 │   │   │   ├── Audit/           # décorateur d'audit (consultations et modifications)
 │   │   │   └── Ports/           # IHorloge, IUtilisateurCourant, IStockageFichiers, IAntivirus, IEnvoiCourriel…
+│   │   ├── Plateforme/          # page des rôles et des droits, création des garderies, garderie active
 │   │   ├── Presences/           # PointerArrivee, ValiderJournee, ConsulterTableauGroupe…
 │   │   ├── Journal/
 │   │   ├── Messagerie/
 │   │   ├── Medias/
 │   │   └── …                    # un dossier par fonctionnalité, même découpage que le domaine
 │   ├── Nidly.Infrastructure/
-│   │   ├── Persistance/         # NidlyDbContext, configurations, migrations, intercepteurs (locataire, audit)
+│   │   ├── Persistance/         # NidlyDbContext, configurations, dépôts, intercepteurs (garderie, audit), sans rien de propre à PostgreSQL
 │   │   ├── Lectures/            # implémentations des requêtes de lecture (projections EF)
 │   │   ├── Stockage/            # Azure Blob ou S3 compatible, liens signés temporaires
 │   │   ├── Antivirus/           # client ClamAV
@@ -109,6 +116,7 @@ Nidly/
 │   │   ├── Courriel/
 │   │   ├── Identite/            # ASP.NET Core Identity, clés passkeys, 2FA
 │   │   └── Taches/              # boîte d'envoi (outbox), planification
+│   ├── Nidly.Infrastructure.PostgreSql/  # Npgsql, migrations, sécurité par ligne : le seul projet propre à PostgreSQL
 │   ├── Nidly.Api/               # présentation HTTP
 │   │   ├── Points/              # groupes de points de terminaison par fonctionnalité
 │   │   ├── Hubs/                # SignalR (présences, messagerie)
@@ -127,7 +135,7 @@ Nidly/
     ├── Nidly.Domain.Tests/
     ├── Nidly.Application.Tests/
     ├── Nidly.Infrastructure.Tests/   # Testcontainers : PostgreSQL, stockage, ClamAV
-    ├── Nidly.Api.Tests/              # WebApplicationFactory, matrice de permissions par HTTP
+    ├── Nidly.Api.Tests/              # WebApplicationFactory, droits rejoués par HTTP
     ├── Nidly.Architecture.Tests/
     └── e2e/                          # Playwright, un parcours par rôle
 ```
@@ -136,45 +144,147 @@ Les noms de code sont en **français** pour coller au vocabulaire du plan (group
 
 ---
 
-## 4. Autorisation : où et comment
+## 4. Plusieurs garderies
+
+### 4.1 Le modèle
+
+Nidly sert **plusieurs garderies** sur la même plateforme. Une **garderie** est l'entité juridique (un CPE, une entreprise; « organisation » dans le plan). Elle a une ou plusieurs **installations**, qui ont chacune leurs **groupes**.
+
+```mermaid
+erDiagram
+    GARDERIE ||--o{ INSTALLATION : possede
+    INSTALLATION ||--o{ GROUPE : contient
+    COMPTE ||--o{ AFFECTATION : a
+    AFFECTATION }o--|| INSTALLATION : "dans"
+    AFFECTATION }o--|| ROLE : "avec le role"
+    AFFECTATION }o--o{ GROUPE : "assigne a"
+    COMPTE ||--o{ LIEN_TUTEUR : a
+    LIEN_TUTEUR }o--|| ENFANT : "pour"
+    ENFANT }o--|| GROUPE : "groupe d'attache"
+```
+
+- **La garderie est le locataire.** Toute donnée métier (enfant, présence, message, média…) appartient à une seule garderie et porte une colonne `garderie_id`.
+- **Le compte est global.** Une personne a un seul compte de connexion, même si elle a des liens dans deux garderies (un parent dont les enfants fréquentent deux garderies, une éducatrice qui fait des remplacements dans deux CPE).
+- **L'affectation relie un employé à une installation, avec un rôle.** Un employé a une affectation par installation, et peut avoir un rôle différent dans chacune (éducatrice dans l'une, direction dans l'autre). Une affectation au niveau de la garderie couvre toutes ses installations. Les affectations sont datées, pour garder l'historique.
+- **Le tuteur tient son accès de ses liens avec ses enfants**, dans la garderie de chaque enfant.
+
+### 4.2 La garderie active
+
+Quand un compte a des liens dans plusieurs garderies, il choisit la **garderie active** (un sélecteur, comme pour changer d'espace de travail). Chaque requête travaille dans **une seule garderie à la fois**. La garderie active est gardée dans la session côté serveur et vérifiée contre les affectations du compte; elle n'est jamais acceptée telle quelle depuis l'URL ou le corps de la requête.
+
+### 4.3 L'administrateur de la solution
+
+C'est l'exploitant de la plateforme (l'équipe Nidly). Il crée les garderies, gère le catalogue des rôles et leurs droits (section 5) et fait le soutien. Il n'a **aucun accès aux données des enfants** par défaut : ses tables (garderies, rôles, droits) sont hors des garderies, et aucun rôle de plateforme ne peut recevoir un droit sur les données d'un enfant (garde-fou, section 5.3). Un accès de soutien temporaire est un choix ouvert (section 12).
+
+---
+
+## 5. Droits et rôles
+
+### 5.1 Principe : droits fixes, rôles configurables
+
+- **Un droit** correspond à une action de l'application (ex. « Journal · saisir »). La liste des droits est **fixée dans le code** : chaque cas d'utilisation exige exactement un droit. Ajouter une fonctionnalité, c'est ajouter ses droits.
+- **Un rôle** est une **donnée** : un nom, un **type** (Famille, Personnel ou Plateforme) et, pour chaque droit, une **portée**. L'administrateur de la solution crée et modifie les rôles dans une page, un peu comme dans un CRM : une grille avec les rôles en lignes, les droits en colonnes, et dans chaque case une liste déroulante de portées.
+- **Une portée** dit jusqu'où le droit s'applique :
+
+| Code | Portée | Exemple |
+|:-:|---|---|
+| **E** | Ses enfants (liens de tuteur) | Un parent lit le journal de ses enfants. |
+| **G** | Ses groupes (groupes de ses affectations, groupe éphémère compris) | Une éducatrice saisit le journal de son groupe. |
+| **I** | Ses installations (installations de ses affectations) | La direction valide les présences de son installation. |
+| **T** | Toute la garderie | L'administration consulte le journal d'audit de la garderie. |
+| **D** | Seulement ce qu'il a lui-même déposé ou créé | Une éducatrice retire une photo qu'elle a publiée. |
+| **P** | Plateforme (hors des garderies) | L'administrateur de la solution crée une garderie. |
+| — | Aucun accès | (valeur par défaut) |
+| 🔒 | Interdit par un garde-fou : la page ne permet pas de l'accorder | Un rôle de type Famille ne peut pas lire les notes au dossier. |
+
+### 5.2 Rôles par défaut
+
+Ces rôles sont créés à l'installation de la plateforme. Ils reprennent la matrice de la section 3.3 du plan, avec les **rôles en lignes et les droits en colonnes**. Le tableau est découpé en quatre pour rester lisible. ❓ = question encore ouverte dans le plan.
+
+**Enfants et présences**
+
+| Rôle (type) | Fiche · lire | Fiche · modifier | Prévisions · déclarer | Présences · pointer | Présences · valider |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Tuteur (Famille) | E | E ❓ (contacts) | E | ❓ | — |
+| Ancien tuteur (Famille) | — | — | — | — | — |
+| Éducatrice (Personnel) | G | — | — | G | G |
+| Direction d'installation (Personnel) | I | I | I | I | I |
+| Administration de la garderie (Personnel) | T | T | T | T | T |
+| Administrateur de la solution (Plateforme) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
+
+**Journal, messagerie et incidents**
+
+| Rôle (type) | Journal · saisir | Journal · lire | Messages · écrire | Incidents · déclarer | Incidents · lire |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Tuteur (Famille) | 🔒 | E | E | 🔒 | E |
+| Ancien tuteur (Famille) | 🔒 | E | — | 🔒 | — |
+| Éducatrice (Personnel) | G | G | G | G | G |
+| Direction d'installation (Personnel) | I | I | I | I | I |
+| Administration de la garderie (Personnel) | — | T | — | — | T |
+| Administrateur de la solution (Plateforme) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
+
+**Médias et notes au dossier**
+
+| Rôle (type) | Média d'un enfant · déposer | Média de groupe · déposer | Médias · voir | Média · retirer | Notes au dossier · créer | Notes au dossier · lire |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| Tuteur (Famille) | E (via un message) | 🔒 | E | — | 🔒 | 🔒 |
+| Ancien tuteur (Famille) | — | 🔒 | E | — | 🔒 | 🔒 |
+| Éducatrice (Personnel) | G | G | G | D | G | G |
+| Direction d'installation (Personnel) | I | I | I | I | I | I |
+| Administration de la garderie (Personnel) | — | — | T | T | — | T |
+| Administrateur de la solution (Plateforme) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
+
+**Administration**
+
+| Rôle (type) | Paramètres (critères, conservation, quotas) | Groupes et affectations | Installations · gérer | Journal d'audit · lire | Garderies · gérer | Rôles et droits · gérer |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| Tuteur (Famille) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
+| Ancien tuteur (Famille) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
+| Éducatrice (Personnel) | — | — | — | — | 🔒 | 🔒 |
+| Direction d'installation (Personnel) | I | I | — | I | 🔒 | 🔒 |
+| Administration de la garderie (Personnel) | T | T | T | T | 🔒 | 🔒 |
+| Administrateur de la solution (Plateforme) | — | — | — | — | P | P |
+
+### 5.3 Garde-fous codés
+
+La page des rôles est puissante : une erreur de configuration pourrait montrer des notes au dossier à des parents. Le code impose donc des limites que la page ne peut pas contourner :
+
+- **Chaque droit déclare les types de rôle et les portées permis.** Un rôle de type **Famille** n'a que la portée E, et ne peut jamais recevoir les droits internes (notes au dossier, saisie du journal, audit, paramètres, gestion). Un rôle de type **Plateforme** ne peut recevoir aucun droit sur les données d'un enfant. Ce sont les 🔒 des tableaux.
+- Ces règles sont des **invariants du domaine** : `role.Accorder(droit, portee)` refuse une combinaison interdite, peu importe d'où vient la demande. Une contrainte en base les double.
+- Toute modification d'un rôle exige une **réauthentification récente avec 2FA**, est **journalisée** (avant et après), et invalide immédiatement le cache des droits.
+- On ne peut pas supprimer un rôle encore attribué, ni retirer le dernier administrateur d'une garderie.
+
+### 5.4 Comment un droit est vérifié
+
+```csharp
+[ExigeDroit(Droit.JournalSaisir)]
+public sealed record SaisirObservation(EnfantId Enfant, CritereId Critere, string Valeur)
+    : ICommande, IViseEnfant;
+```
+
+1. Le cas d'utilisation déclare le droit qu'il exige et la ressource visée (ici, un enfant). Sans droit déclaré, il ne peut pas entrer dans le pipeline (contrainte de type), et un test d'architecture le vérifie aussi.
+2. Le **décorateur d'autorisation** charge les affectations de l'utilisateur **dans la garderie active**. Il évalue **chaque affectation séparément** : une personne qui est direction dans l'installation A et éducatrice dans l'installation B a la portée « I » pour un enfant de A, mais seulement « G » pour un enfant de B.
+3. Un `IPorteeResolver` (implémenté dans l'infrastructure) vérifie le lien réel en base : tuteur ↔ enfant, éducatrice ↔ groupe à la date du jour, groupe éphémère compris.
+4. Aucune affectation ne donne le droit avec la bonne portée : la requête est refusée.
+
+---
+
+## 6. Autorisation : où et comment
 
 C'est le point le plus sensible du projet (données d'enfants, santé, garde partagée). L'autorisation est vérifiée **à plusieurs niveaux**, chacun avec un rôle précis.
 
 | Niveau | Ce qu'il vérifie |
 |---|---|
 | **Présentation** | L'utilisateur est authentifié; jeton anti-CSRF valide; limitation de débit; taille maximale des requêtes. Rien de plus fin. |
-| **Application** (décision principale) | La **permission** (l'action de la matrice, ex. `Journal.Saisir`) et la **portée** (cet enfant fait-il partie des groupes de cette éducatrice? ce tuteur est-il lié à cet enfant?). |
-| **Domaine** | Les règles qui ne dépendent pas de l'utilisateur : une note au dossier ne se supprime pas, une journée validée ne se modifie que par une correction tracée. |
-| **Infrastructure** (défense en profondeur) | **Row-Level Security** PostgreSQL sur `organisation_id` : même avec un bogue dans le code, une requête ne peut pas lire une autre organisation. Filtres globaux EF Core en plus. |
+| **Application** (décision principale) | Le **droit** exigé par le cas d'utilisation et sa **portée** selon les rôles de l'utilisateur dans la garderie active (section 5.4). |
+| **Domaine** | Les règles qui ne dépendent pas de l'utilisateur : une note au dossier ne se supprime pas, une journée validée ne se modifie que par une correction tracée, un rôle Famille ne reçoit pas de droit interne. |
+| **Infrastructure** (défense en profondeur) | Filtre EF Core et **sécurité par ligne** PostgreSQL sur `garderie_id` : même avec un bogue dans le code, une requête ne peut pas lire une autre garderie (section 8.2). |
 
-### 4.1 La matrice comme code
-
-La matrice de la section 3.3 du plan devient **une seule source de vérité** dans `Nidly.Application/Commun/Autorisation/MatricePermissions.cs` :
-
-```csharp
-public static class MatricePermissions
-{
-    public static readonly Regle[] Regles =
-    [
-        new(Permission.JournalSaisir,   Role.Educatrice, Portee.SesGroupes),
-        new(Permission.JournalSaisir,   Role.Direction,  Portee.SonInstallation),
-        new(Permission.JournalLire,     Role.Tuteur,     Portee.SesEnfants),
-        new(Permission.NotesDossierLire, Role.AdminOrganisation, Portee.SonOrganisation, LectureSeule: true),
-        // … aucune règle = refusé
-    ];
-}
-```
-
-- Chaque cas d'utilisation déclare la permission qu'il exige et la ressource visée (ex. l'identifiant de l'enfant).
-- Un **décorateur d'autorisation** s'exécute avant chaque cas d'utilisation : il consulte la matrice, puis un `IPorteeResolver` (implémenté dans l'infrastructure) qui vérifie le lien réel en base (tuteur ↔ enfant, éducatrice ↔ groupe à la date du jour, groupe éphémère compris).
-- Un cas d'utilisation sans permission déclarée **ne compile pas** dans le pipeline (contrainte de type) et un test d'architecture le vérifie aussi.
-- Les **tests de permissions sont générés** à partir de cette même matrice (section 7).
-
-### 4.2 Hors de portée = « introuvable »
+### 6.1 Hors de portée = « introuvable »
 
 Une ressource hors de la portée de l'utilisateur répond **404** et non 403, pour ne pas révéler qu'un enfant ou un message existe.
 
-### 4.3 Ce que chaque public peut recevoir
+### 6.2 Ce que chaque public peut recevoir
 
 L'isolation ne repose pas seulement sur des vérifications, mais aussi sur la **forme des données** :
 
@@ -183,13 +293,13 @@ L'isolation ne repose pas seulement sur des vérifications, mais aussi sur la **
 - **Destinataires d'un message** : la liste des destinataires n'est jamais renvoyée à un tuteur; il voit seulement « l'équipe » ou le nom de l'éducatrice.
 - Les entités du domaine ne sortent **jamais** de la couche application.
 
-### 4.4 Questions ouvertes du plan qui touchent l'autorisation
+### 6.3 Questions ouvertes du plan qui touchent l'autorisation
 
 La garde avec restrictions (ordonnance du tribunal) et la visibilité des conversations entre tuteurs ne sont pas tranchées. L'architecture les prévoit : le lien tuteur ↔ enfant porte des **restrictions** (ex. `PeutVoirMedias`, `PeutVoirPresences`), lues par le `IPorteeResolver`. On commence avec « aucune restriction » et la règle s'ajoutera sans changer la structure.
 
 ---
 
-## 5. Validation : où et comment
+## 7. Validation : où et comment
 
 | Niveau | Ce qu'il valide | Outil |
 |---|---|---|
@@ -202,17 +312,66 @@ Le frontend valide aussi les formulaires, mais **seulement pour le confort** de 
 
 ---
 
-## 6. Parcours typiques
+## 8. Base de données : PostgreSQL derrière une abstraction
 
-### 6.1 Une requête simple : l'éducatrice pointe une arrivée
+### 8.1 Pouvoir changer de base
+
+PostgreSQL est retenu, mais l'application ne doit pas en dépendre. Deux niveaux d'abstraction :
+
+1. **Des ports dans la couche application.** L'application ne connaît que des interfaces : un dépôt par agrégat pour les écritures (`IEnfantDepot`), des requêtes de lecture par écran (`IJournalLectures`) et une unité de travail (`IUniteDeTravail`). Ni EF Core ni Npgsql ne sont référencés par l'application ou le domaine (test d'architecture).
+2. **Le spécifique à PostgreSQL isolé dans un seul projet.**
+   - `Nidly.Infrastructure` : le `DbContext`, les configurations EF Core, les dépôts et les lectures, écrits en LINQ neutre; plus les services non liés à la base (stockage, antivirus, courriel).
+   - `Nidly.Infrastructure.PostgreSql` : le fournisseur Npgsql, les **migrations**, les politiques de sécurité par ligne, et tout SQL propre à PostgreSQL. C'est le seul projet qui sait qu'on utilise PostgreSQL.
+
+Changer de base (ex. SQL Server) voudrait dire écrire un projet `Nidly.Infrastructure.SqlServer` (fournisseur, migrations, politiques de sécurité équivalentes) et changer une ligne de configuration. Le reste du code ne bouge pas.
+
+Règles pour garder cette porte ouverte :
+
+- aucun SQL brut hors du projet du fournisseur;
+- les réponses aux critères configurables du journal (F4) dans des **colonnes JSON gérées par EF Core**, offertes sur PostgreSQL comme sur SQL Server, plutôt que des opérateurs propres à JSONB;
+- pas de type propre à PostgreSQL dans le modèle (tableaux, énumérations natives), ou alors derrière un convertisseur;
+- une **suite de tests de contrat** des dépôts et des lectures, qu'on peut rejouer contre n'importe quel fournisseur.
+
+Soyons honnêtes : changer de base n'est jamais gratuit (migrations à refaire, performances à revoir, données à transférer). L'abstraction garantit que ce travail reste confiné à un projet, et que les tests disent si le nouveau fournisseur se comporte pareil.
+
+### 8.2 Isolation des garderies dans la base (révisée)
+
+Maintenant que plusieurs garderies partagent la plateforme, trois modèles sont possibles :
+
+| Modèle | Isolation | Coût et exploitation |
+|---|---|---|
+| **Base partagée**, colonne `garderie_id` + sécurité par ligne | Logique, mais forte si la sécurité par ligne est en place | Une seule base et une seule migration; le moins cher |
+| **Un schéma par garderie** | Plus forte | Migrations multipliées par le nombre de garderies; se complique au-delà de quelques dizaines |
+| **Une base par garderie** | La plus forte; sauvegarde et suppression par garderie très simples | Coût et exploitation multipliés par le nombre de garderies |
+
+**Recommandation : base partagée, avec trois barrières indépendantes.** Une seule ne suffit pas, mais il faudrait que les trois échouent en même temps pour qu'une garderie voie les données d'une autre.
+
+1. **Application** : la garderie active vient de la session serveur (section 4.2); chaque cas d'utilisation travaille dans cette garderie.
+2. **EF Core** : un filtre global `garderie_id = garderie active` sur chaque entité qui appartient à une garderie, et `garderie_id` rempli automatiquement à l'écriture (le client ne peut jamais le fournir). Un test d'architecture vérifie que chaque entité a ce filtre, ou figure sur une liste explicite de tables globales (comptes, garderies, rôles).
+3. **PostgreSQL, sécurité par ligne (Row-Level Security)** :
+   - `FORCE ROW LEVEL SECURITY` sur toutes les tables des garderies, avec la politique `garderie_id = current_setting('app.garderie_id', true)::uuid`;
+   - la valeur est fixée au début de **chaque transaction** avec `SET LOCAL` (ou `set_config(..., true)`), indispensable avec un pool de connexions pour qu'elle ne passe jamais à la requête suivante;
+   - **sans garderie fixée, aucune ligne** n'est visible : l'oubli bloque au lieu d'exposer;
+   - l'application se connecte avec un rôle de base de données **qui n'est pas propriétaire des tables** et n'a pas `BYPASSRLS`; les migrations et le Worker ont chacun leur propre rôle;
+   - les **clés étrangères incluent `garderie_id`** (ex. `(garderie_id, enfant_id)`) : une ligne ne peut pas pointer vers celle d'une autre garderie, même par erreur.
+
+Deux portes restent ouvertes pour plus tard : un `IResolveurConnexion` permettrait de donner à une très grosse garderie sa propre base sans changer le code de l'application, et la suppression d'une garderie entière (fin de contrat, Loi 25) reste une opération simple et testée.
+
+SQL Server offre aussi une sécurité par ligne (politiques de sécurité), donc la barrière 3 a un équivalent si on change de base.
+
+---
+
+## 9. Parcours typiques
+
+### 9.1 Une requête simple : l'éducatrice pointe une arrivée
 
 1. `POST /api/groupes/{id}/presences/arrivees` : l'API vérifie l'authentification, le jeton anti-CSRF et la limite de débit, puis appelle le cas d'utilisation `PointerArrivee`.
-2. Décorateurs de l'application, dans l'ordre : **journalisation** → **autorisation** (permission `Presence.Saisir`, l'enfant est-il dans un groupe de l'éducatrice aujourd'hui?) → **validation** → **transaction** → **audit**.
+2. Décorateurs de l'application, dans l'ordre : **journalisation** → **autorisation** (droit « Présences · pointer », l'enfant est-il dans un groupe de l'éducatrice aujourd'hui?) → **validation** → **transaction** → **audit**.
 3. Le cas d'utilisation charge l'agrégat `Presence`, appelle `enfant.PointerArrivee(heure)`; le domaine vérifie ses règles et émet `ArriveePointee`.
 4. L'infrastructure enregistre tout en une transaction, avec l'événement dans la **boîte d'envoi** (outbox).
 5. Le Worker publie l'événement : mise à jour du tableau du groupe en temps réel (SignalR), notification au tuteur si configurée.
 
-### 6.2 Un dépôt de média (F6)
+### 9.2 Un dépôt de média (F6)
 
 ```mermaid
 sequenceDiagram
@@ -242,16 +401,16 @@ sequenceDiagram
 
 ---
 
-## 7. Stratégie de tests par couche
+## 10. Stratégie de tests par couche
 
 Objectif du plan : **plus de 80 %** de couverture (lignes et branches), mesurée à part pour le backend et le frontend.
 
 | Couche | Type de tests | Outils | Cible |
 |---|---|---|---|
 | **Domaine** | Tests unitaires purs; tests par propriétés pour les règles délicates (diffusion d'un média de groupe, groupes éphémères, validation de journée). | xUnit, FsCheck | ≥ 95 % |
-| **Application** | Tests unitaires des cas d'utilisation avec des ports simulés; **tests de permissions générés depuis la matrice** (chaque permission × chaque rôle × dans la portée / hors portée / autre organisation / autre tuteur); tests des validateurs. | xUnit, NSubstitute | ≥ 90 % |
-| **Infrastructure** | Tests d'intégration sur un **vrai PostgreSQL** : migrations, requêtes de lecture, **Row-Level Security** (une requête SQL brute d'une organisation ne voit rien d'une autre), stockage, ClamAV avec le fichier EICAR. | Testcontainers | ≥ 80 % |
-| **Présentation (API)** | Tests HTTP de bout en bout dans le processus : codes 401/403/404, matrice rejouée par HTTP, en-têtes de sécurité, limitation de débit, contrat OpenAPI figé (tout changement est visible en revue). | WebApplicationFactory, Testcontainers | ≥ 80 % |
+| **Application** | Tests unitaires des cas d'utilisation avec des ports simulés; **tests de droits générés depuis les rôles par défaut** (chaque droit × chaque rôle × dans la portée / hors portée / autre garderie / autre tuteur); employé avec des rôles différents dans deux installations; **garde-fous testés par propriétés** (aucune suite de modifications ne donne un droit interne à un rôle Famille); tests des validateurs. | xUnit, NSubstitute | ≥ 90 % |
+| **Infrastructure** | Tests d'intégration sur un **vrai PostgreSQL** : migrations, requêtes de lecture, **sécurité par ligne** (sans garderie fixée, aucune ligne; une requête SQL brute ne voit rien d'une autre garderie; une clé étrangère vers une autre garderie est refusée), **tests de contrat** des dépôts rejouables contre un autre fournisseur, stockage, ClamAV avec le fichier EICAR. | Testcontainers | ≥ 80 % |
+| **Présentation (API)** | Tests HTTP de bout en bout dans le processus : codes 401/403/404, droits rejoués par HTTP, en-têtes de sécurité, limitation de débit, contrat OpenAPI figé (tout changement est visible en revue). | WebApplicationFactory, Testcontainers | ≥ 80 % |
 | **Architecture** | Règles de dépendance et interdictions de la section 2.1. | ArchUnitNET ou NetArchTest | — |
 | **Frontend** | Composants et écrans, avec l'API simulée; accessibilité. | Vitest, Testing Library, MSW, axe | ≥ 80 % |
 | **Bout en bout** | Parcours réels par rôle (pointage, journal, messagerie, dépôt de média, consultation parent, ancien parent). | Playwright | parcours essentiels |
@@ -261,9 +420,8 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 
 ---
 
-## 8. Autres choix structurants
+## 11. Autres choix structurants
 
-- **Multi-locataire** : une seule base, une colonne `organisation_id` sur chaque table, Row-Level Security PostgreSQL alimentée par un intercepteur EF Core qui fixe l'organisation courante pour chaque transaction. L'application se connecte avec un rôle **qui n'est pas propriétaire** des tables (sinon la RLS ne s'applique pas); les migrations utilisent un autre rôle.
 - **Authentification du frontend** : modèle **BFF** (le frontend est servi par la même origine que l'API). Cookie de session `HttpOnly`, `Secure`, `SameSite=Strict`, aucun jeton dans le stockage du navigateur. Protection anti-CSRF.
 - **Audit (Loi 25)** : un décorateur de l'application écrit les consultations et modifications dans une table d'audit **en ajout seulement** (le rôle de l'application ne peut ni la modifier ni la supprimer).
 - **Événements et notifications** : événements de domaine enregistrés dans une boîte d'envoi (outbox) dans la même transaction, puis traités par le Worker. Aucune notification perdue si un service externe tombe.
@@ -272,23 +430,25 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 
 ---
 
-## 9. Choix ouverts et recommandations
+## 12. Choix ouverts et recommandations
 
 | # | Question | Options | Recommandation |
 |---|---|---|---|
-| 1 | **Base de données** | PostgreSQL · SQL Server | **PostgreSQL** : la Row-Level Security est au cœur de l'isolation entre organisations (section 4). |
-| 2 | **Forme de la couche application** | Services par fonctionnalité (`PresenceService` avec plusieurs méthodes) · un gestionnaire par cas d'utilisation | **Un gestionnaire par cas d'utilisation**, regroupés par fonctionnalité. L'autorisation, la validation et l'audit s'appliquent alors automatiquement par décorateurs, sans risque d'oubli dans une méthode. Sans MediatR (licence commerciale depuis 2025) : un petit répartiteur maison, quelques dizaines de lignes. |
-| 3 | **Style d'API** | API minimales · contrôleurs MVC | **API minimales** avec un groupe de points de terminaison par fonctionnalité : plus légères, validation intégrée en .NET 10, et la couche reste mince par construction. |
-| 4 | **Lectures** | Dépôts pour tout · requêtes de lecture dédiées | **Dépôts pour les écritures** (agrégats du domaine) et **requêtes de lecture dédiées** (projections EF Core directement vers les modèles de lecture) pour les écrans. Plus rapide, et chaque public a sa projection. |
-| 5 | **Identité** | ASP.NET Core Identity dans l'application · fournisseur externe (Keycloak, Entra External ID, Auth0) | **ASP.NET Core Identity** au départ, avec passkeys et 2FA pour le personnel, derrière une interface pour pouvoir passer à un fournisseur OpenID Connect si un client l'exige. |
-| 6 | **Tâches de fond** | Services hébergés dans l'API · processus Worker séparé | **Worker séparé** dès le départ, surtout pour isoler l'analyse et le réencodage des fichiers déposés. |
-| 7 | **Dépôt** | Un seul dépôt · un dépôt backend et un frontend | **Un seul dépôt** (backend, frontend, e2e) : une PR change l'API, le client généré et les tests e2e ensemble. |
-| 8 | **Projets par module** | 4 projets découpés en dossiers · un projet par fonctionnalité et par couche | **4 projets avec un dossier par fonctionnalité** pour commencer. Les tests d'architecture peuvent aussi interdire les références croisées entre fonctionnalités; on découpera en projets seulement si le besoin apparaît. |
+| 1 | **Isolation des garderies** | Base partagée · un schéma par garderie · une base par garderie | **Base partagée** avec trois barrières, dont la sécurité par ligne (section 8.2). Une très grosse garderie pourra avoir sa propre base plus tard sans changer le code. |
+| 2 | **Qui configure les rôles** | L'administrateur de la solution seulement (catalogue commun) · chaque garderie gère ses propres rôles | **Catalogue commun** géré par l'administrateur de la solution au départ. Plus tard, une garderie pourra copier et ajuster un rôle, toujours sous les mêmes garde-fous. |
+| 3 | **Accès de soutien de l'administrateur de la solution** | Aucun accès aux données des enfants · accès temporaire autorisé par la garderie | **Accès temporaire**, accordé par la direction de la garderie, en lecture seule, limité dans le temps, journalisé et visible par la garderie. Sans autorisation, aucun accès. |
+| 4 | **Forme de la couche application** | Services par fonctionnalité (`PresenceService` avec plusieurs méthodes) · un gestionnaire par cas d'utilisation | **Un gestionnaire par cas d'utilisation**, regroupés par fonctionnalité. L'autorisation, la validation et l'audit s'appliquent alors automatiquement par décorateurs, sans risque d'oubli dans une méthode. Sans MediatR (licence commerciale depuis 2025) : un petit répartiteur maison, quelques dizaines de lignes. |
+| 5 | **Style d'API** | API minimales · contrôleurs MVC | **API minimales** avec un groupe de points de terminaison par fonctionnalité : plus légères, validation intégrée en .NET 10, et la couche reste mince par construction. |
+| 6 | **Lectures** | Dépôts pour tout · requêtes de lecture dédiées | **Dépôts pour les écritures** (agrégats du domaine) et **requêtes de lecture dédiées** (projections EF Core directement vers les modèles de lecture) pour les écrans. Plus rapide, et chaque public a sa projection. |
+| 7 | **Identité** | ASP.NET Core Identity dans l'application · fournisseur externe (Keycloak, Entra External ID, Auth0) | **ASP.NET Core Identity** au départ, avec passkeys et 2FA pour le personnel, derrière une interface pour pouvoir passer à un fournisseur OpenID Connect si un client l'exige. |
+| 8 | **Tâches de fond** | Services hébergés dans l'API · processus Worker séparé | **Worker séparé** dès le départ, surtout pour isoler l'analyse et le réencodage des fichiers déposés. |
+| 9 | **Dépôt** | Un seul dépôt · un dépôt backend et un frontend | **Un seul dépôt** (backend, frontend, e2e) : une PR change l'API, le client généré et les tests e2e ensemble. |
+| 10 | **Projets par module** | 4 projets découpés en dossiers · un projet par fonctionnalité et par couche | **4 projets avec un dossier par fonctionnalité** pour commencer. Les tests d'architecture peuvent aussi interdire les références croisées entre fonctionnalités; on découpera en projets seulement si le besoin apparaît. |
 
 ---
 
-## 10. Prochaines étapes proposées
+## 13. Prochaines étapes proposées
 
-1. Valider cette proposition et les choix de la section 9.
+1. Valider cette proposition et les choix de la section 12.
 2. Créer le squelette : solution, projets vides, `Directory.Build.props` avec les analyseurs stricts, Aspire, tests d'architecture, CI (build, linters, tests, couverture, CodeQL).
-3. Implémenter la matrice de permissions et le pipeline de décorateurs avec un premier cas d'utilisation complet (F1 : inviter un tuteur et le lier à un enfant), de la base jusqu'à l'écran, avec tous les types de tests. Ce premier parcours sert de modèle pour les suivants.
+3. Implémenter les garderies, les affectations, les droits, les rôles par défaut avec leurs garde-fous et le pipeline de décorateurs, puis un premier cas d'utilisation complet (F1 : inviter un tuteur et le lier à un enfant), de la base jusqu'à l'écran, avec tous les types de tests. Ce premier parcours sert de modèle pour les suivants.
