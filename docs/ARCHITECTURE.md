@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 31)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 34)
 
 ---
 
@@ -234,16 +234,19 @@ Ces rôles sont copiés dans chaque nouvelle garderie, qui peut ensuite les ajus
 
 **Enfants et présences**
 
-| Rôle (type) | Fiche · lire | Fiche · modifier | Personnes autorisées · voir les coordonnées | Prévisions · déclarer | Présences · pointer | Présences · valider |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|
-| Tuteur (Famille) | E | 🔒 | 🔒 | E (dates futures) | 🔒 | 🔒 |
-| Ancien tuteur (Famille) | — | — | 🔒 | — | — | — |
-| Éducatrice (Personnel) | G | — | — (la gestion peut l'accorder) | — | G | G |
-| Direction d'installation (Personnel) | I | I | I | I | I | I |
-| Administration de la garderie (Personnel) | T | T | T | T | T | T |
-| Administrateur de la solution (Plateforme) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
+| Rôle (type) | Fiche · lire | Fiche · modifier | Personnes autorisées · voir les coordonnées | Prévisions · déclarer | Présences · pointer | Présences · valider | Allergies des présents · voir (vue cuisine) |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Tuteur (Famille) | E | 🔒 | 🔒 | E (dates futures) | 🔒 | 🔒 | 🔒 |
+| Ancien tuteur (Famille) | — | — | 🔒 | — | — | — | 🔒 |
+| Éducatrice (Personnel) | G | — | — (la gestion peut l'accorder) | — | G | G | G |
+| Direction d'installation (Personnel) | I | I | I | I | I | I | I |
+| Administration de la garderie (Personnel) | T | T | T | T | T | T | T |
+| Cuisine (Personnel) | — | — | — | — | — | — | I |
+| Administrateur de la solution (Plateforme) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
 
 Décidé le 2026-12-08 : un parent **ne modifie pas la fiche** de son enfant. Il **inscrit les prévisions de présence**, mais ne touche **jamais aux présences passées** ni aux présences réelles. C'est un garde-fou (🔒) et une règle du domaine : une prévision ne peut viser qu'une date à venir (par défaut la veille à 18 h, section 12.1), et une présence passée ne se corrige que par le personnel, avec une trace.
+
+**Vue cuisine** (décidé le 2026-12-08) : un rôle **Cuisine** voit la liste des enfants **présents** de son installation avec leurs **allergies** et la conduite à tenir, et rien d'autre (aucun autre droit dans les autres tableaux). Les éducatrices ont la même vue pour leurs groupes. Le format de lecture de cette vue ne contient que le prénom, le groupe, la photo et les allergies.
 
 **Journal, messagerie et incidents**
 
@@ -595,7 +598,16 @@ Décidé le 2026-12-08 :
 - Chaque confirmation de l'éducatrice (« aucun enfant sans consentement n'apparaît ») est journalisée avec le média.
 - **Photo prise en groupe éphémère** : elle est diffusée par défaut aux **enfants présents** dans le groupe éphémère, et l'éducatrice peut ajuster la liste avant de publier. La vérification du consentement porte alors sur cette liste.
 
-### 10.3 Documents, demandes de documents et signatures
+### 10.3 Incident impliquant plusieurs enfants
+
+Décidé le 2026-12-08 : chaque famille reçoit le rapport **sans le nom de l'autre enfant**, et il n'y a **pas de photo** dans un incident au départ.
+
+- Dans le domaine, un `Incident` a une liste d'**enfants impliqués**, chacun avec son rôle dans l'incident et sa **description destinée à sa famille**.
+- Le format de lecture `IncidentPourTuteur` ne contient que l'enfant du tuteur et sa description; les autres enfants y apparaissent seulement comme « un autre enfant ».
+- Risque : l'éducatrice écrit le nom de l'autre enfant dans le texte libre. À l'enregistrement, l'application cherche les prénoms et noms des autres enfants impliqués dans la description destinée à chaque famille et **bloque l'envoi** tant qu'ils y figurent. Un test le vérifie.
+- La version interne de l'incident, avec tous les enfants, reste visible seulement par le personnel autorisé.
+
+### 10.4 Documents, demandes de documents et signatures
 
 Décidé le 2026-12-08 : les **documents** du dossier sont déposés par la **gestion**. Un parent ne dépose un document que **sur demande**, et la gestion le valide. Les **autorisations** (ex. une sortie) peuvent être **signées électroniquement** par le parent.
 
