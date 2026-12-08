@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 20)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 23)
 
 ---
 
@@ -329,9 +329,11 @@ L'isolation ne repose pas seulement sur des vérifications, mais aussi sur la **
 - **Destinataires d'un message** : la liste des destinataires n'est jamais renvoyée à un tuteur; il voit seulement « l'équipe » ou le nom de l'éducatrice.
 - Les entités du domaine ne sortent **jamais** de la couche application.
 
-### 6.3 Questions ouvertes du plan qui touchent l'autorisation
+### 6.3 Garde avec restrictions et messagerie
 
-La garde avec restrictions (ordonnance du tribunal) et la visibilité des conversations entre tuteurs ne sont pas tranchées. L'architecture les prévoit : le lien tuteur ↔ enfant porte des **restrictions** (ex. `PeutVoirMedias`, `PeutVoirPresences`), lues par le `IPorteeResolver`. On commence avec « aucune restriction » et la règle s'ajoutera sans changer la structure.
+- **Garde avec restrictions** (décidé le 2026-12-08) : chaque **lien tuteur ↔ enfant** porte ses propres **restrictions** (ex. `PeutVoirMedias`, `PeutVoirPresences`, `PeutRecevoirMessages`), gérées par la **direction**. Le `IPorteeResolver` les applique à chaque requête, en plus des droits du rôle; toute modification est journalisée. Par défaut : aucune restriction.
+- **Destinataires côté tuteur** (décidé le 2026-12-08) : un tuteur écrit soit à **une éducatrice précise** de l'enfant, soit à **toutes les éducatrices du groupe** de l'enfant. Le serveur vérifie que l'éducatrice choisie est bien affectée au groupe de cet enfant; le tuteur ne reçoit jamais la liste des autres destinataires.
+- ❓ Visibilité d'une conversation d'un tuteur pour les autres tuteurs du même enfant : pas encore tranchée. L'architecture accepte les deux réponses (la conversation appartient au tuteur, ou à l'enfant).
 
 ### 6.4 Personnes autorisées à venir chercher l'enfant
 
@@ -589,6 +591,8 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 Plusieurs réglages existent à plusieurs niveaux (délai des prévisions, langue, 2FA, heure de publication du journal…). Un seul mécanisme les gère : **plateforme → garderie → installation**. On prend la valeur du niveau le plus précis qui en a une.
 
 Exemple décidé le 2026-12-08 : le **délai limite des prévisions** vaut par défaut **la veille à 18 h**. La garderie peut changer sa valeur par défaut, et chaque installation peut avoir la sienne.
+
+Autre exemple décidé le 2026-12-08 : la **publication du journal de bord** est au choix de la garderie (en continu ou à heure fixe). Par défaut : **à heure fixe**, avec une heure par défaut au niveau de la garderie que chaque installation peut régler. La couche application filtre les observations non encore publiées dans les lectures destinées aux parents, selon ce paramètre et l'heure de l'installation.
 
 Chaque paramètre déclare dans le code les niveaux où il peut être changé et ses bornes (ex. la 2FA de la direction ne peut être désactivée à aucun niveau). Les changements sont journalisés.
 
