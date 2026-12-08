@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 14)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 17)
 
 ---
 
@@ -363,7 +363,8 @@ Décidé le 2026-12-08 : **ASP.NET Core Identity** pour les comptes internes (mo
 - **Configurer un fournisseur** : une page d'administration permet d'ajouter un fournisseur OpenID Connect (Microsoft d'abord, d'autres plus tard) sans redéployer : identifiant du client, locataire Entra permis, domaines permis. Le **secret** est envoyé une seule fois, puis rangé dans un coffre de secrets (ex. Azure Key Vault) ou chiffré en base; il n'est jamais réaffiché. Les schémas d'authentification sont chargés dynamiquement par l'API. Droit : « Fournisseurs d'identité · gérer », réservé à l'administrateur de la solution. Une garderie qui veut un fournisseur pour son personnel (ex. son locataire Microsoft) en fait la **demande au soutien**; l'administrateur de la solution le configure, restreint à ce locataire.
 - **Lier à un compte interne** : le compte Nidly existe toujours d'abord (invitation). Une fois connecté avec son compte interne et sa 2FA, l'utilisateur clique « Lier mon compte Microsoft ». Nidly enregistre l'**identifiant immuable** du compte Microsoft (locataire + objet), jamais le courriel : on ne lie **jamais automatiquement** un compte externe à partir d'un courriel identique, ce qui empêcherait une prise de contrôle par un courriel usurpé. Un compte Microsoft inconnu ne crée pas de compte.
 - **Délier** exige une réauthentification. Un administrateur de la garderie peut délier le compte d'un employé (ex. départ). Liaison, déliaison et chaque connexion externe vont au journal d'audit.
-- **2FA** : pour le personnel, une connexion Microsoft compte comme 2FA seulement si Microsoft confirme une authentification multifacteur (revendication `amr`); sinon Nidly demande sa propre 2FA.
+- **2FA, réglable par garderie** (décidé le 2026-12-08) : par défaut, la 2FA est **obligatoire pour tout le personnel**. La configuration de la garderie permet de choisir, pour chaque catégorie de comptes (personnel, familles), entre « obligatoire » et « au choix de l'utilisateur ». Garde-fou : elle reste toujours obligatoire pour la direction, l'administration de la garderie et les rôles de plateforme. Tout changement de ce réglage est journalisé.
+- **2FA et Microsoft** : pour le personnel, une connexion Microsoft compte comme 2FA seulement si Microsoft confirme une authentification multifacteur (revendication `amr`); sinon Nidly demande sa propre 2FA.
 - **Couches** : le domaine porte les connexions externes du `Compte`; l'application a les cas d'utilisation (`ConfigurerFournisseur`, `LierConnexionExterne`, `DelierConnexionExterne`); l'infrastructure a les gestionnaires OpenID Connect et le coffre de secrets.
 - **Tests** : la liaison exige une session interne authentifiée; un courriel identique ne lie rien; un compte externe d'un locataire non permis est refusé; le secret n'apparaît dans aucune réponse ni aucun journal.
 
@@ -509,7 +510,18 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 - **Temps** : une interface `IHorloge` partout (jamais `DateTime.Now`), avec le fuseau de l'installation. Indispensable pour tester les règles « la veille à 18 h » ou « groupe d'attache à la date de publication ».
 - **Erreurs** : `ProblemDetails` partout, jamais de trace de pile ni de détail interne dans une réponse.
 
-### 11.1 Hébergement et déploiement
+### 11.1 Plusieurs langues
+
+Décidé le 2026-12-08 : l'application est **multilingue**, en commençant par le français (Québec).
+
+- **Choix de la langue**, dans cet ordre : la **préférence de l'utilisateur** (réglable dans ses préférences), sinon la **langue par défaut de la garderie** (réglée dans sa configuration), sinon le français.
+- **Frontend** : tous les textes viennent de fichiers de traduction (ex. react-i18next), un par langue et par fonctionnalité. Dates, heures et nombres sont formatés selon la langue (API `Intl` du navigateur).
+- **Backend** : les messages d'erreur (`ProblemDetails`), les courriels et les notifications sont traduits dans la langue du **destinataire**, pas de celui qui déclenche l'action (fichiers de ressources .NET, `IStringLocalizer`).
+- **Contenu configurable** : les libellés que la garderie crée elle-même (critères du journal, catégories, noms de rôles) sont stockés avec une traduction par langue; à défaut, on affiche la langue par défaut de la garderie.
+- **Ce qui n'est pas traduit** : les textes écrits par les gens (messages, mots du personnel, notes au dossier) restent dans leur langue d'origine.
+- **Contrôles** : la CI refuse une clé de traduction manquante dans une langue active, et un test en **pseudo-langue** (textes allongés et accentués) repère les textes écrits en dur et les mises en page qui débordent.
+
+### 11.2 Hébergement et déploiement
 
 Décidé le 2026-12-08 : **en local avec Docker Compose** pour le moment, et des **manifestes Kubernetes maintenus** au cas où.
 
@@ -530,7 +542,6 @@ Décidé le 2026-12-08 : **en local avec Docker Compose** pour le moment, et des
 | 1 | ✅ **Isolation des garderies** | Décidé : base partagée, installation dédiée possible plus tard pour une très grosse garderie (section 8.2). | — |
 | 2 | ✅ **Qui configure les rôles** | Décidé : chaque garderie, seulement par son administrateur (section 5). | — |
 | 3 | ✅ **Accès de soutien** | Décidé : « en tant que », lecture seule, fin après 5 minutes d'inactivité, sans autorisation préalable de la garderie mais journalisé, droits séparés selon le type de soutien (section 6.4). | Garder aussi une durée maximale absolue (1 heure, réglable). |
-| 12 | ✅ **Hébergement** | Décidé : en local avec Docker Compose pour le moment; manifestes Kubernetes maintenus au cas où (section 11.1). | — |
 | 4 | ✅ **Forme de la couche application** | Décidé : un gestionnaire par cas d'utilisation, regroupés par fonctionnalité, avec décorateurs (autorisation, validation, audit). Sans MediatR (licence commerciale depuis 2025) : un petit répartiteur maison. | — |
 | 5 | ✅ **Style d'API** | Décidé : API minimales, **bien rangées** (section 3.1). | — |
 | 6 | **Lectures** | Tout passer par les dépôts · des classes de lecture dédiées aux écrans | **Écritures par les dépôts, lectures par des classes dédiées.** Pour modifier, on charge l'objet métier complet (ex. un `Enfant` avec ses règles) par son dépôt. Pour afficher un écran, une classe de lecture (ex. `IJournalLectures.JourneePourParentAsync`) va chercher seulement les colonnes affichées, directement dans le format de l'écran. Plus rapide, et chaque public a son format : celui du parent n'a même pas de champ pour les notes au dossier. Les **formats de lecture (DTO) et les interfaces des classes de lecture sont définis dans la couche application**; leurs implémentations (requêtes EF Core) sont dans l'infrastructure. L'API renvoie ces DTO tels quels. |
@@ -539,11 +550,14 @@ Décidé le 2026-12-08 : **en local avec Docker Compose** pour le moment, et des
 | 9 | ✅ **Dépôt** | Décidé pour le moment : un seul dépôt (backend, frontend, e2e). | — |
 | 10 | ✅ **Projets par couche** | Décidé : un projet par couche, avec un dossier par fonctionnalité (plus le projet propre à PostgreSQL, section 8.1). Une couche sera découpée par domaine métier seulement si elle devient trop grosse. | — |
 | 11 | **Réaction aux actions automatisées** | Journaliser seulement · ralentir · bloquer | **Réaction progressive** (section 6.5) : journaliser, puis ralentir, puis réauthentifier, puis suspendre la session avec alerte. Seuils réglés d'abord en mode observation, pour éviter de bloquer une éducatrice rapide. |
+| 12 | ✅ **Hébergement** | Décidé : en local avec Docker Compose pour le moment; manifestes Kubernetes maintenus au cas où (section 11.2). | — |
+| 13 | ✅ **2FA** | Décidé : obligatoire par défaut pour le personnel, réglable par garderie, toujours obligatoire pour la direction et l'administration (section 6.6). | — |
+| 14 | ✅ **Langues** | Décidé : multilingue, langue par défaut par garderie, préférence de langue par utilisateur (section 11.1). | — |
 
 ---
 
 ## 13. Prochaines étapes proposées
 
-1. Valider cette proposition et les choix de la section 12.
+1. Valider cette proposition et les choix de la section 12. Les questions à valider sur le terrain sont dans `docs/QUESTIONS_GARDERIE_PILOTE.md`.
 2. Créer le squelette : solution, projets vides, `Directory.Build.props` avec les analyseurs stricts, Aspire, tests d'architecture, CI (build, linters, tests, couverture, CodeQL).
 3. Implémenter les garderies, les affectations, les droits, les rôles par défaut avec leurs garde-fous et le pipeline de décorateurs, puis un premier cas d'utilisation complet (F1 : inviter un tuteur et le lier à un enfant), de la base jusqu'à l'écran, avec tous les types de tests. Ce premier parcours sert de modèle pour les suivants.
