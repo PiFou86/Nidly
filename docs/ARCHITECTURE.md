@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 27)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 28)
 
 ---
 
@@ -95,6 +95,7 @@ Nidly/
 │   │   ├── Journal/             # F4 : Critere, Observation, MotDuPersonnel
 │   │   ├── Messagerie/          # F5 : Conversation, Message, Destinataire, Annonce
 │   │   ├── Medias/              # F6 : Media, DiffusionGroupe, EtatAnalyse
+│   │   ├── Documents/           # DemandeDocument (flux de validation), DemandeAutorisation, Signature
 │   │   ├── Incidents/           # F7
 │   │   └── NotesDossier/        # F8 : agrégat séparé, jamais lié aux modèles parents
 │   ├── Nidly.Application/
@@ -229,7 +230,7 @@ C'est l'exploitant de la plateforme (l'équipe Nidly). Il crée les garderies, g
 
 ### 5.2 Modèles de rôles (rôles par défaut)
 
-Ces rôles sont copiés dans chaque nouvelle garderie, qui peut ensuite les ajuster. Ils reprennent la matrice de la section 3.3 du plan, avec les **rôles en lignes et les droits en colonnes**. Le tableau est découpé en quatre pour rester lisible. ❓ = question encore ouverte dans le plan.
+Ces rôles sont copiés dans chaque nouvelle garderie, qui peut ensuite les ajuster. Ils reprennent la matrice de la section 3.3 du plan, avec les **rôles en lignes et les droits en colonnes**. Le tableau est découpé en cinq pour rester lisible. ❓ = question encore ouverte dans le plan.
 
 **Enfants et présences**
 
@@ -265,6 +266,17 @@ Décidé le 2026-12-08 : un parent **ne modifie pas la fiche** de son enfant. Il
 | Direction d'installation (Personnel) | I | I | I | I | I | I |
 | Administration de la garderie (Personnel) | — | — | T | T | — | T |
 | Administrateur de la solution (Plateforme) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
+
+**Documents et autorisations**
+
+| Rôle (type) | Documents · déposer | Demandes de documents · ouvrir et valider | Demandes de documents · répondre | Autorisations · demander | Autorisations · signer |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Tuteur (Famille) | 🔒 | 🔒 | E | 🔒 | E |
+| Ancien tuteur (Famille) | 🔒 | 🔒 | — | 🔒 | — |
+| Éducatrice (Personnel) | — | — | 🔒 | — (la gestion peut l'accorder) | 🔒 |
+| Direction d'installation (Personnel) | I | I | 🔒 | I | 🔒 |
+| Administration de la garderie (Personnel) | T | T | 🔒 | T | 🔒 |
+| Administrateur de la solution (Plateforme) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
 
 **Administration**
 
@@ -569,6 +581,42 @@ Décidé le 2026-12-08 :
 - Si une photo déjà publiée pose problème (ex. consentement révoqué), la direction la retire; une version masquée peut être republiée comme un nouveau média.
 - Chaque confirmation de l'éducatrice (« aucun enfant sans consentement n'apparaît ») est journalisée avec le média.
 - **Photo prise en groupe éphémère** : elle est diffusée par défaut aux **enfants présents** dans le groupe éphémère, et l'éducatrice peut ajuster la liste avant de publier. La vérification du consentement porte alors sur cette liste.
+
+### 10.3 Documents, demandes de documents et signatures
+
+Décidé le 2026-12-08 : les **documents** du dossier sont déposés par la **gestion**. Un parent ne dépose un document que **sur demande**, et la gestion le valide. Les **autorisations** (ex. une sortie) peuvent être **signées électroniquement** par le parent.
+
+Nouveau module `Documents/` dans chaque couche (domaine, application, infrastructure, API, frontend).
+
+#### Demande de document : un flux de validation
+
+```mermaid
+stateDiagram-v2
+    [*] --> Ouverte : la gestion ouvre une demande
+    Ouverte --> EnAnalyse : le parent dépose le fichier
+    EnAnalyse --> AValider : analyse réussie (format, antivirus)
+    EnAnalyse --> Ouverte : fichier rejeté, le parent est avisé
+    AValider --> Acceptee : la gestion valide
+    AValider --> Ouverte : la gestion refuse (motif), nouveau dépôt possible
+    Ouverte --> Annulee : la gestion annule
+    Ouverte --> Expiree : échéance dépassée
+    Acceptee --> [*]
+```
+
+- La **gestion** ouvre une demande pour un enfant : type de document (ex. « attestation médicale »), description, formats acceptés (ex. PDF seulement), échéance facultative.
+- Le **tuteur** voit les demandes de ses enfants et y répond en déposant le fichier. Le dépôt passe par le **même pipeline de sécurité** que les médias (quarantaine, signature du format, antivirus, aplatissement ou aperçu du PDF).
+- La **gestion** accepte (le document entre dans le dossier) ou refuse avec un motif (le tuteur peut déposer de nouveau).
+- Les transitions sont des **règles du domaine** (agrégat `DemandeDocument`) : impossible d'accepter un fichier encore en analyse, de déposer sur une demande annulée, etc. Le Worker envoie les rappels avant l'échéance. Chaque étape est journalisée.
+- Les restrictions du lien tuteur ↔ enfant (section 6.3) s'appliquent : un tuteur restreint peut ne pas voir certaines demandes.
+
+#### Autorisation signée électroniquement
+
+- La gestion (ou une éducatrice, si son rôle en a le droit) crée une **demande d'autorisation** : texte, date, enfants concernés (ex. tout le groupe pour une sortie). Les tuteurs la reçoivent par notification.
+- **Signer** : le tuteur lit le texte, coche « J'autorise » ou « Je n'autorise pas », puis confirme par une **réauthentification** (2FA si elle est activée pour lui).
+- **Preuve conservée** : le texte exact signé (version figée et son empreinte SHA-256), le compte, la date et l'heure, l'adresse IP, l'appareil, et la réponse. Un **PDF de preuve** est généré et rangé dans le dossier de l'enfant. Le texte d'une demande ne peut plus changer une fois qu'une signature existe : il faut en créer une nouvelle version.
+- **Révocation** : le tuteur peut retirer son autorisation avant la date de l'activité; c'est un nouveau fait, journalisé, qui n'efface pas le premier.
+- **Vue de l'équipe** : la liste des enfants avec autorisation, refus ou sans réponse, aussi disponible hors ligne le jour de la sortie.
+- Les signatures passent par un port `ISignatureElectronique` : on commence par une signature électronique simple faite dans Nidly, et on pourra brancher un service spécialisé plus tard si une garderie l'exige. ❓ Valeur juridique au Québec (Loi concernant le cadre juridique des technologies de l'information) à confirmer avec la garderie pilote.
 
 ---
 
