@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 3)
 
 ---
 
@@ -71,6 +71,7 @@ Ces règles sont vérifiées par des **tests d'architecture** (ArchUnitNET ou Ne
 - aucun point de terminaison n'utilise directement un `DbContext` ou un dépôt;
 - aucun projet hors de `Nidly.Infrastructure*` ne référence EF Core, et aucun hors de `Nidly.Infrastructure.PostgreSql` ne référence Npgsql (section 8);
 - toute requête de l'application déclare un droit (section 5);
+- toute méthode d'un port qui touche des données d'une garderie reçoit un `GarderieId` en premier paramètre (section 8.3);
 - aucun modèle de lecture destiné aux parents ne référence `NoteDossier` ni les coordonnées d'un tuteur.
 
 ---
@@ -174,7 +175,7 @@ Quand un compte a des liens dans plusieurs garderies, il choisit la **garderie a
 
 ### 4.3 L'administrateur de la solution
 
-C'est l'exploitant de la plateforme (l'équipe Nidly). Il crée les garderies, gère le catalogue des rôles et leurs droits (section 5) et fait le soutien. Il n'a **aucun accès aux données des enfants** par défaut : ses tables (garderies, rôles, droits) sont hors des garderies, et aucun rôle de plateforme ne peut recevoir un droit sur les données d'un enfant (garde-fou, section 5.3). Un accès de soutien temporaire est un choix ouvert (section 12).
+C'est l'exploitant de la plateforme (l'équipe Nidly). Il crée les garderies, gère les **modèles de rôles** proposés aux nouvelles garderies (section 5) et fait le soutien. Il n'a **aucun accès direct aux données des enfants** : ses tables (garderies, modèles de rôles) sont hors des garderies, et aucun rôle de plateforme ne peut recevoir un droit sur les données d'un enfant (garde-fou, section 5.3). Pour le soutien, il passe par un accès « en tant que », en lecture seule, temporaire et journalisé (section 6.4).
 
 ---
 
@@ -183,7 +184,8 @@ C'est l'exploitant de la plateforme (l'équipe Nidly). Il crée les garderies, g
 ### 5.1 Principe : droits fixes, rôles configurables
 
 - **Un droit** correspond à une action de l'application (ex. « Journal · saisir »). La liste des droits est **fixée dans le code** : chaque cas d'utilisation exige exactement un droit. Ajouter une fonctionnalité, c'est ajouter ses droits.
-- **Un rôle** est une **donnée** : un nom, un **type** (Famille, Personnel ou Plateforme) et, pour chaque droit, une **portée**. L'administrateur de la solution crée et modifie les rôles dans une page, un peu comme dans un CRM : une grille avec les rôles en lignes, les droits en colonnes, et dans chaque case une liste déroulante de portées.
+- **Un rôle** est une **donnée** : un nom, un **type** (Famille, Personnel ou Plateforme) et, pour chaque droit, une **portée**. Les rôles se gèrent dans une page, un peu comme dans un CRM : une grille avec les rôles en lignes, les droits en colonnes, et dans chaque case une liste déroulante de portées.
+- **Chaque garderie a ses propres rôles.** À sa création, elle reçoit une copie des **modèles** gérés par l'administrateur de la solution (section 5.2). Ensuite, **seul l'administrateur de la garderie** peut modifier les rôles de sa garderie : en créer, les renommer, changer leurs droits. Une modification n'a aucun effet sur les autres garderies, ni sur les modèles.
 - **Une portée** dit jusqu'où le droit s'applique :
 
 | Code | Portée | Exemple |
@@ -197,9 +199,9 @@ C'est l'exploitant de la plateforme (l'équipe Nidly). Il crée les garderies, g
 | — | Aucun accès | (valeur par défaut) |
 | 🔒 | Interdit par un garde-fou : la page ne permet pas de l'accorder | Un rôle de type Famille ne peut pas lire les notes au dossier. |
 
-### 5.2 Rôles par défaut
+### 5.2 Modèles de rôles (rôles par défaut)
 
-Ces rôles sont créés à l'installation de la plateforme. Ils reprennent la matrice de la section 3.3 du plan, avec les **rôles en lignes et les droits en colonnes**. Le tableau est découpé en quatre pour rester lisible. ❓ = question encore ouverte dans le plan.
+Ces rôles sont copiés dans chaque nouvelle garderie, qui peut ensuite les ajuster. Ils reprennent la matrice de la section 3.3 du plan, avec les **rôles en lignes et les droits en colonnes**. Le tableau est découpé en quatre pour rester lisible. ❓ = question encore ouverte dans le plan.
 
 **Enfants et présences**
 
@@ -244,8 +246,8 @@ Décidé le 2026-12-08 : un parent **ne modifie pas la fiche** de son enfant. Il
 | Ancien tuteur (Famille) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
 | Éducatrice (Personnel) | — | — | — | — | 🔒 | 🔒 |
 | Direction d'installation (Personnel) | I | I | — | I | 🔒 | 🔒 |
-| Administration de la garderie (Personnel) | T | T | T | T | 🔒 | 🔒 |
-| Administrateur de la solution (Plateforme) | — | — | — | — | P | P |
+| Administration de la garderie (Personnel) | T | T | T | T | 🔒 | T |
+| Administrateur de la solution (Plateforme) | — | — | — | — | P | P (modèles) |
 
 ### 5.3 Garde-fous codés
 
@@ -254,6 +256,8 @@ La page des rôles est puissante : une erreur de configuration pourrait montrer 
 - **Chaque droit déclare les types de rôle et les portées permis.** Un rôle de type **Famille** n'a que la portée E, et ne peut jamais recevoir les droits internes (notes au dossier, saisie du journal, audit, paramètres, gestion). Un rôle de type **Plateforme** ne peut recevoir aucun droit sur les données d'un enfant. Ce sont les 🔒 des tableaux.
 - Ces règles sont des **invariants du domaine** : `role.Accorder(droit, portee)` refuse une combinaison interdite, peu importe d'où vient la demande. Une contrainte en base les double.
 - Toute modification d'un rôle exige une **réauthentification récente avec 2FA**, est **journalisée** (avant et après), et invalide immédiatement le cache des droits.
+- **Seul le rôle « Administration de la garderie » peut avoir le droit « Rôles et droits · gérer »**, et seulement pour sa garderie. Ce rôle est protégé : il ne peut être ni supprimé, ni privé de ce droit, ni copié dans un autre rôle. Personne ne peut donc se fabriquer un rôle qui gère la sécurité.
+- Un administrateur de garderie ne peut pas créer de rôle de type Plateforme, ni toucher aux rôles d'une autre garderie ou aux modèles.
 - On ne peut pas supprimer un rôle encore attribué, ni retirer le dernier administrateur d'une garderie.
 
 ### 5.4 Comment un droit est vérifié
@@ -299,6 +303,28 @@ L'isolation ne repose pas seulement sur des vérifications, mais aussi sur la **
 
 La garde avec restrictions (ordonnance du tribunal) et la visibilité des conversations entre tuteurs ne sont pas tranchées. L'architecture les prévoit : le lien tuteur ↔ enfant porte des **restrictions** (ex. `PeutVoirMedias`, `PeutVoirPresences`), lues par le `IPorteeResolver`. On commence avec « aucune restriction » et la règle s'ajoutera sans changer la structure.
 
+### 6.4 Accès de soutien « en tant que »
+
+Décidé le 2026-12-08. Pour aider un utilisateur, l'administrateur de la solution peut **voir l'application en tant que** cet utilisateur (« XYZ »).
+
+- **Lecture seule.** Le décorateur d'autorisation refuse toute commande pendant une session de soutien, et la transaction de base de données est ouverte en `READ ONLY` : même un bogue ne pourrait rien modifier.
+- **Temporaire.** La session de soutien a une durée maximale, puis elle se termine d'elle-même. Elle exige une réauthentification avec 2FA et un **motif** écrit.
+- **Visible.** Un **bandeau rouge** en haut de chaque écran indique « Vous voyez Nidly en tant que XYZ », avec un bouton **Revenir à mon compte**.
+- **Mêmes limites que XYZ.** Le soutien voit exactement ce que XYZ voit, ni plus ni moins : les mêmes droits, la même garderie, les mêmes portées. Les notes au dossier restent invisibles si XYZ est un parent.
+- **Journalisé.** Le début, la fin et **chaque consultation** sont écrits dans le journal d'audit, avec le compte réel du soutien et le compte de XYZ, le motif, la date et l'heure, l'adresse IP, le type d'appareil et le navigateur. La garderie voit ces entrées dans son journal d'audit.
+
+Dans le code, l'utilisateur courant porte deux identités : l'**acteur réel** (le soutien) et l'**identité vue** (XYZ). Les droits se calculent sur l'identité vue; l'audit enregistre les deux.
+
+### 6.5 Détection des actions automatisées
+
+Objectif : reconnaître un script ou un robot qui utilise un compte (compte volé, aspiration de données) à partir du **rythme des actions**.
+
+- **Signaux** mesurés par session, sur une fenêtre glissante : délai entre deux actions (trop court pour un humain), **régularité** des délais (un humain est irrégulier, un script est presque constant), volume d'actions, parcours inhabituel (appels d'API dans un ordre qu'aucun écran ne produit), en-têtes et agent utilisateur.
+- **Où** : la présentation mesure (middleware qui note l'heure de chaque requête par session); un `IDetecteurAutomatisation` calcule un **score** par session; l'application décide de la réaction.
+- **Réaction progressive** selon le score : journaliser → ralentir (limite de débit plus basse) → exiger une **réauthentification** → suspendre la session et **alerter** la direction et l'administrateur de la solution. Toutes les détections vont au journal d'audit.
+- **Faux positifs** : la saisie de groupe (« appliquer à tous ») envoie une seule requête, donc une éducatrice rapide n'est pas pénalisée. Les seuils démarrent en **mode observation** (journalisation seulement) pour être ajustés sur des données réelles avant de bloquer quoi que ce soit.
+- **Tests** : un script qui rejoue des actions à intervalle fixe doit être détecté; un parcours e2e Playwright avec des délais humains variables ne doit pas l'être.
+
 ---
 
 ## 7. Validation : où et comment
@@ -336,17 +362,19 @@ Règles pour garder cette porte ouverte :
 
 Soyons honnêtes : changer de base n'est jamais gratuit (migrations à refaire, performances à revoir, données à transférer). L'abstraction garantit que ce travail reste confiné à un projet, et que les tests disent si le nouveau fournisseur se comporte pareil.
 
-### 8.2 Isolation des garderies dans la base (révisée)
+### 8.2 Isolation des garderies dans la base
 
-Maintenant que plusieurs garderies partagent la plateforme, trois modèles sont possibles :
+**Décidé le 2026-12-08 : une base partagée par toutes les garderies.** Pour une très grosse garderie, on pourra plus tard faire une **installation dédiée** (sa propre application et sa propre base) avec le même code : c'est une question de déploiement et de configuration, pas de développement.
+
+Pour mémoire, les trois modèles comparés :
 
 | Modèle | Isolation | Coût et exploitation |
 |---|---|---|
 | **Base partagée**, colonne `garderie_id` + sécurité par ligne | Logique, mais forte si la sécurité par ligne est en place | Une seule base et une seule migration; le moins cher |
-| **Un schéma par garderie** | Plus forte | Migrations multipliées par le nombre de garderies; se complique au-delà de quelques dizaines |
+| **Un schéma par garderie** (dans PostgreSQL, un schéma est un espace de noms à l'intérieur d'une même base, comme un dossier de tables : chaque garderie aurait sa copie des tables, sur le même serveur) | Plus forte | Migrations multipliées par le nombre de garderies; se complique au-delà de quelques dizaines |
 | **Une base par garderie** | La plus forte; sauvegarde et suppression par garderie très simples | Coût et exploitation multipliés par le nombre de garderies |
 
-**Recommandation : base partagée, avec trois barrières indépendantes.** Une seule ne suffit pas, mais il faudrait que les trois échouent en même temps pour qu'une garderie voie les données d'une autre.
+La base partagée est protégée par **trois barrières indépendantes**. Une seule ne suffit pas, mais il faudrait que les trois échouent en même temps pour qu'une garderie voie les données d'une autre.
 
 1. **Application** : la garderie active vient de la session serveur (section 4.2); chaque cas d'utilisation travaille dans cette garderie.
 2. **EF Core** : un filtre global `garderie_id = garderie active` sur chaque entité qui appartient à une garderie, et `garderie_id` rempli automatiquement à l'écriture (le client ne peut jamais le fournir). Un test d'architecture vérifie que chaque entité a ce filtre, ou figure sur une liste explicite de tables globales (comptes, garderies, rôles).
@@ -357,9 +385,18 @@ Maintenant que plusieurs garderies partagent la plateforme, trois modèles sont 
    - l'application se connecte avec un rôle de base de données **qui n'est pas propriétaire des tables** et n'a pas `BYPASSRLS`; les migrations et le Worker ont chacun leur propre rôle;
    - les **clés étrangères incluent `garderie_id`** (ex. `(garderie_id, enfant_id)`) : une ligne ne peut pas pointer vers celle d'une autre garderie, même par erreur.
 
-Deux portes restent ouvertes pour plus tard : un `IResolveurConnexion` permettrait de donner à une très grosse garderie sa propre base sans changer le code de l'application, et la suppression d'une garderie entière (fin de contrat, Loi 25) reste une opération simple et testée.
+La suppression d'une garderie entière (fin de contrat, Loi 25) reste une opération simple et testée.
 
 SQL Server offre aussi une sécurité par ligne (politiques de sécurité), donc la barrière 3 a un équivalent si on change de base.
+
+### 8.3 Règle : toujours passer l'identifiant de la garderie
+
+**Règle validée** : aucune lecture ni écriture de données d'une garderie ne se fait sans son identifiant, passé explicitement.
+
+- Toute méthode d'un dépôt ou d'une requête de lecture qui touche des données d'une garderie reçoit un **`GarderieId` en premier paramètre** : `IEnfantDepot.ObtenirAsync(GarderieId garderie, EnfantId enfant)`. Les identifiants sont **typés** : on ne peut pas passer un `InstallationId` ou un `Guid` à la place, le code ne compile pas.
+- L'identifiant vient toujours de la garderie active de la session (section 4.2), jamais d'une donnée envoyée par le client.
+- Chaque requête SQL générée filtre sur `garderie_id` (barrière 2), et PostgreSQL vérifie que cet identifiant est bien celui fixé pour la transaction (barrière 3). Un identifiant qui ne correspond pas à la garderie de la transaction lève une erreur et une **alerte de sécurité**, au lieu de renvoyer des données.
+- **Vérifications automatiques** : un test d'architecture refuse toute méthode de port sans `GarderieId` (sauf les tables globales listées explicitement), et des tests d'intégration vérifient qu'une requête sans garderie, ou avec une autre garderie, ne renvoie rien.
 
 ---
 
@@ -425,7 +462,7 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 ## 11. Autres choix structurants
 
 - **Authentification du frontend** : modèle **BFF** (le frontend est servi par la même origine que l'API). Cookie de session `HttpOnly`, `Secure`, `SameSite=Strict`, aucun jeton dans le stockage du navigateur. Protection anti-CSRF.
-- **Audit (Loi 25)** : un décorateur de l'application écrit les consultations et modifications dans une table d'audit **en ajout seulement** (le rôle de l'application ne peut ni la modifier ni la supprimer).
+- **Audit (Loi 25)** : un décorateur de l'application écrit les consultations et modifications dans une table d'audit **en ajout seulement** (le rôle de l'application ne peut ni la modifier ni la supprimer). Chaque entrée contient : date et heure (UTC, affichées dans le fuseau de l'installation), garderie, compte réel, compte vu « en tant que » s'il y a lieu, droit utilisé, ressource visée, description, résultat (permis ou refusé), adresse IP, type d'appareil et navigateur (agent utilisateur), identifiant de session et identifiant de corrélation de la requête.
 - **Événements et notifications** : événements de domaine enregistrés dans une boîte d'envoi (outbox) dans la même transaction, puis traités par le Worker. Aucune notification perdue si un service externe tombe.
 - **Temps** : une interface `IHorloge` partout (jamais `DateTime.Now`), avec le fuseau de l'installation. Indispensable pour tester les règles « la veille à 18 h » ou « groupe d'attache à la date de publication ».
 - **Erreurs** : `ProblemDetails` partout, jamais de trace de pile ni de détail interne dans une réponse.
@@ -436,9 +473,9 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 
 | # | Question | Options | Recommandation |
 |---|---|---|---|
-| 1 | **Isolation des garderies** | Base partagée · un schéma par garderie · une base par garderie | **Base partagée** avec trois barrières, dont la sécurité par ligne (section 8.2). Une très grosse garderie pourra avoir sa propre base plus tard sans changer le code. |
-| 2 | **Qui configure les rôles** | L'administrateur de la solution seulement (catalogue commun) · chaque garderie gère ses propres rôles | **Catalogue commun** géré par l'administrateur de la solution au départ. Plus tard, une garderie pourra copier et ajuster un rôle, toujours sous les mêmes garde-fous. |
-| 3 | **Accès de soutien de l'administrateur de la solution** | Aucun accès aux données des enfants · accès temporaire autorisé par la garderie | **Accès temporaire**, accordé par la direction de la garderie, en lecture seule, limité dans le temps, journalisé et visible par la garderie. Sans autorisation, aucun accès. |
+| 1 | ✅ **Isolation des garderies** | Décidé : base partagée, installation dédiée possible plus tard pour une très grosse garderie (section 8.2). | — |
+| 2 | ✅ **Qui configure les rôles** | Décidé : chaque garderie, seulement par son administrateur (section 5). | — |
+| 3 | ✅ **Accès de soutien** | Décidé : « en tant que », lecture seule, temporaire, bandeau rouge, journalisé (section 6.4). | Sous-questions à trancher : durée maximale de la session de soutien (recommandé : 30 minutes) et **autorisation préalable de la garderie** (recommandé : oui, la garderie active l'accès de soutien, ou au moins elle est avisée à chaque session). |
 | 4 | **Forme de la couche application** | Services par fonctionnalité (`PresenceService` avec plusieurs méthodes) · un gestionnaire par cas d'utilisation | **Un gestionnaire par cas d'utilisation**, regroupés par fonctionnalité. L'autorisation, la validation et l'audit s'appliquent alors automatiquement par décorateurs, sans risque d'oubli dans une méthode. Sans MediatR (licence commerciale depuis 2025) : un petit répartiteur maison, quelques dizaines de lignes. |
 | 5 | **Style d'API** | API minimales · contrôleurs MVC | **API minimales** avec un groupe de points de terminaison par fonctionnalité : plus légères, validation intégrée en .NET 10, et la couche reste mince par construction. |
 | 6 | **Lectures** | Dépôts pour tout · requêtes de lecture dédiées | **Dépôts pour les écritures** (agrégats du domaine) et **requêtes de lecture dédiées** (projections EF Core directement vers les modèles de lecture) pour les écrans. Plus rapide, et chaque public a sa projection. |
@@ -446,6 +483,7 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 | 8 | **Tâches de fond** | Services hébergés dans l'API · processus Worker séparé | **Worker séparé** dès le départ, surtout pour isoler l'analyse et le réencodage des fichiers déposés. |
 | 9 | **Dépôt** | Un seul dépôt · un dépôt backend et un frontend | **Un seul dépôt** (backend, frontend, e2e) : une PR change l'API, le client généré et les tests e2e ensemble. |
 | 10 | **Projets par module** | 4 projets découpés en dossiers · un projet par fonctionnalité et par couche | **4 projets avec un dossier par fonctionnalité** pour commencer. Les tests d'architecture peuvent aussi interdire les références croisées entre fonctionnalités; on découpera en projets seulement si le besoin apparaît. |
+| 11 | **Réaction aux actions automatisées** | Journaliser seulement · ralentir · bloquer | **Réaction progressive** (section 6.5) : journaliser, puis ralentir, puis réauthentifier, puis suspendre la session avec alerte. Seuils réglés d'abord en mode observation, pour éviter de bloquer une éducatrice rapide. |
 
 ---
 
