@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 23)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 24)
 
 ---
 
@@ -333,7 +333,9 @@ L'isolation ne repose pas seulement sur des vérifications, mais aussi sur la **
 
 - **Garde avec restrictions** (décidé le 2026-12-08) : chaque **lien tuteur ↔ enfant** porte ses propres **restrictions** (ex. `PeutVoirMedias`, `PeutVoirPresences`, `PeutRecevoirMessages`), gérées par la **direction**. Le `IPorteeResolver` les applique à chaque requête, en plus des droits du rôle; toute modification est journalisée. Par défaut : aucune restriction.
 - **Destinataires côté tuteur** (décidé le 2026-12-08) : un tuteur écrit soit à **une éducatrice précise** de l'enfant, soit à **toutes les éducatrices du groupe** de l'enfant. Le serveur vérifie que l'éducatrice choisie est bien affectée au groupe de cet enfant; le tuteur ne reçoit jamais la liste des autres destinataires.
-- ❓ Visibilité d'une conversation d'un tuteur pour les autres tuteurs du même enfant : pas encore tranchée. L'architecture accepte les deux réponses (la conversation appartient au tuteur, ou à l'enfant).
+- **Conversation privée au tuteur** (décidé le 2026-12-08) : la conversation qu'un tuteur ouvre avec l'équipe appartient **à ce tuteur**; les autres tuteurs du même enfant ne la voient pas. Dans le domaine, chaque `Conversation` a une liste explicite de tuteurs participants, et la lecture filtre sur cette liste.
+- **Côté personnel** : l'éducatrice écrit à **un tuteur précis**, à **plusieurs tuteurs choisis** de l'enfant, à **tous ses tuteurs** ou au groupe. Chaque tuteur destinataire ne voit jamais les coordonnées des autres.
+- **Pas de notification au personnel hors des heures d'ouverture** (décidé le 2026-12-08) : les heures d'ouverture sont un paramètre de l'installation (section 12.1). Un message reçu en dehors est livré normalement, mais sa notification au personnel attend l'ouverture.
 
 ### 6.4 Personnes autorisées à venir chercher l'enfant
 
@@ -343,7 +345,7 @@ Décidé le 2026-12-08 : les personnes autorisées sont définies **pour chaque 
 - Elle fait partie de la **fiche** : seuls la direction et l'administration la modifient (droit « Fiche · modifier »), puisqu'un parent ne modifie pas la fiche.
 - **Facultatif** : le parent peut indiquer **qui viendra chercher l'enfant** un jour donné, en choisissant parmi les personnes autorisées de cet enfant. Ce choix accompagne la prévision du jour.
 - L'éducatrice voit la liste sur la tablette au moment du départ, même hors ligne (section 9.4).
-- ❓ Confidentialité entre tuteurs : un tuteur voit-il les coordonnées d'une personne autorisée ajoutée à la demande de l'autre tuteur (ex. son nouveau conjoint) ? Hypothèse : il voit le **nom et le lien**, mais pas les coordonnées, comme pour les autres tuteurs.
+- **Ce que voient les tuteurs** (décidé le 2026-12-08) : seulement le **nom** et le **lien avec l'enfant** de chaque personne autorisée. Les coordonnées sont des informations personnelles **réservées à la gestion** (direction et administration). Le format de lecture des tuteurs n'a pas de champ pour les coordonnées.
 
 ### 6.5 Accès de soutien « en tant que »
 
