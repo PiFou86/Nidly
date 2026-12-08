@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 30)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 31)
 
 ---
 
@@ -273,7 +273,7 @@ Décidé le 2026-12-08 : un parent **ne modifie pas la fiche** de son enfant. Il
 |---|:-:|:-:|:-:|:-:|:-:|
 | Tuteur (Famille) | 🔒 | 🔒 | E | 🔒 | E |
 | Ancien tuteur (Famille) | 🔒 | 🔒 | — | 🔒 | — |
-| Éducatrice (Personnel) | — | — | 🔒 | — (la gestion peut l'accorder) | 🔒 |
+| Éducatrice (Personnel) | — | — | 🔒 | G (proposition, acceptée par la gestion) | 🔒 |
 | Direction d'installation (Personnel) | I | I | 🔒 | I | 🔒 |
 | Administration de la garderie (Personnel) | T | T | 🔒 | T | 🔒 |
 | Administrateur de la solution (Plateforme) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
@@ -578,6 +578,7 @@ Décidé le 2026-12-08 :
 
 - **Vidéos de 5 minutes au maximum.** La durée est vérifiée deux fois : dans le navigateur avant l'envoi (refus rapide) et par le Worker sur le fichier réel. Le réencodage d'une vidéo de 5 minutes est long : il se fait dans le Worker, une vidéo à la fois par conteneur, avec une limite de temps et de mémoire.
 - **Quota de stockage** et **délai de rétention des médias** : deux paramètres en cascade (section 12.1), réglables par garderie puis par installation. Le quota est vérifié avant d'accepter l'envoi (taille annoncée) et après le réencodage (taille réelle). La direction voit l'espace utilisé et reçoit une alerte à 80 %.
+- **Après la fin de l'accès des anciens parents**, la garderie garde les médias pendant un **nombre de jours qu'elle règle** (paramètre de la garderie), puis le Worker les supprime.
 - À la fin du délai de rétention, le Worker supprime les médias (fichiers et métadonnées) et le journalise. Les médias liés à un incident ou à une note au dossier suivent leur propre règle de conservation.
 
 #### Documents internes
@@ -623,7 +624,9 @@ stateDiagram-v2
 
 #### Autorisation signée électroniquement
 
-- La gestion (ou une éducatrice, si son rôle en a le droit) crée une **demande d'autorisation** : texte, date, enfants concernés (ex. tout le groupe pour une sortie). Les tuteurs la reçoivent par notification.
+- La **gestion** crée une **demande d'autorisation** : texte, date, enfants concernés (ex. tout le groupe pour une sortie). Les tuteurs la reçoivent par notification.
+- Une **éducatrice** peut **proposer** une autorisation pour son groupe. La proposition suit un flux d'acceptation (décidé le 2026-12-08) : Proposée → Acceptée par la gestion (envoyée aux tuteurs) ou Refusée avec un motif (l'éducatrice peut la corriger et la soumettre de nouveau). Rien n'est envoyé aux parents avant l'acceptation.
+- **Une seule signature suffit** par défaut (un tuteur de l'enfant). Le réglage peut exiger tous les tuteurs pour un type d'autorisation donné.
 - **Signer** : le tuteur lit le texte, coche « J'autorise » ou « Je n'autorise pas », puis confirme par une **réauthentification** (2FA si elle est activée pour lui).
 - **Preuve conservée** : le texte exact signé (version figée et son empreinte SHA-256), le compte, la date et l'heure, l'adresse IP, l'appareil, et la réponse. Un **PDF de preuve** est généré et rangé dans le dossier de l'enfant. Le texte d'une demande ne peut plus changer une fois qu'une signature existe : il faut en créer une nouvelle version.
 - **Révocation** : le tuteur peut retirer son autorisation avant la date de l'activité; c'est un nouveau fait, journalisé, qui n'efface pas le premier.
