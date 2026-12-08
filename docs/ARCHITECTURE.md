@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 24)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 26)
 
 ---
 
@@ -194,7 +194,7 @@ erDiagram
 
 - **La garderie est le locataire.** Toute donnée métier (enfant, présence, message, média…) appartient à une seule garderie et porte une colonne `garderie_id`.
 - **Le compte est global.** Une personne a un seul compte de connexion, même si elle a des liens dans deux garderies (un parent dont les enfants fréquentent deux garderies, une éducatrice qui fait des remplacements dans deux CPE).
-- **L'affectation relie un employé à une installation, avec un rôle.** Un employé a une affectation par installation, et peut avoir un rôle différent dans chacune (éducatrice dans l'une, direction dans l'autre). Une affectation au niveau de la garderie couvre toutes ses installations. Les affectations sont datées, pour garder l'historique.
+- **L'affectation relie un employé à une installation, avec un rôle.** Un employé a une affectation par installation, et peut avoir un rôle différent dans chacune (éducatrice dans l'une, direction dans l'autre). Une affectation au niveau de la garderie couvre toutes ses installations. Les affectations sont datées, pour garder l'historique. Un **remplacement** se fait par une **affectation temporaire** (date de début et de fin) au groupe remplacé : une éducatrice ne voit jamais les autres groupes sans affectation (décidé le 2026-12-08).
 - **Le tuteur tient son accès de ses liens avec ses enfants**, dans la garderie de chaque enfant.
 
 ### 4.2 La garderie active
@@ -559,6 +559,15 @@ sequenceDiagram
 - Le Worker tourne dans un conteneur à part, **sans accès réseau sortant** autre que ClamAV, le stockage et la base, et avec un compte de base de données limité aux tables des médias.
 - Les fichiers ne sont jamais servis par l'API : le parent reçoit un **lien signé valide quelques minutes**, après vérification de sa portée.
 
+#### Consentement photo et masquage d'un visage
+
+Décidé le 2026-12-08 :
+
+- Au dépôt d'un média de groupe, l'application liste les enfants du groupe **sans consentement photo**. L'éducatrice doit confirmer qu'aucun d'eux n'apparaît. Sinon, la photo **ne peut pas être publiée** : elle est retirée, ou l'éducatrice masque le visage.
+- **Outil de masquage** : l'éducatrice recouvre un visage d'un aplat opaque, **dans le navigateur, avant l'envoi**. L'original non masqué ne quitte donc jamais la tablette. Le Worker réencode ensuite l'image comme d'habitude, ce qui garantit une image aplatie, sans calque ni métadonnée permettant de retrouver l'original. Un flou est exclu : il peut parfois être inversé.
+- Si une photo déjà publiée pose problème (ex. consentement révoqué), la direction la retire; une version masquée peut être republiée comme un nouveau média.
+- Chaque confirmation de l'éducatrice (« aucun enfant sans consentement n'apparaît ») est journalisée avec le média.
+
 ---
 
 ## 11. Stratégie de tests par couche
@@ -600,7 +609,7 @@ Chaque paramètre déclare dans le code les niveaux où il peut être changé et
 
 ### 12.2 Plusieurs langues
 
-Décidé le 2026-12-08 : l'application est **multilingue**. Langues prévues : **français** (Québec, `fr-CA`, langue de référence), **anglais** (`en-CA`), **espagnol** et **portugais**. Variantes proposées pour l'espagnol et le portugais : `es-419` (Amérique latine) et `pt-BR` (Brésil), à confirmer. Ajouter une langue ne demande que ses fichiers de traduction et son activation dans la configuration.
+Décidé le 2026-12-08 : l'application est **multilingue**. Langues prévues : **français** (Québec, `fr-CA`, langue de référence), **anglais** (`en-CA`), **espagnol** et **portugais**. Variantes retenues : espagnol d'Amérique latine (`es-419`) et portugais du Brésil (`pt-BR`). Ajouter une langue ne demande que ses fichiers de traduction et son activation dans la configuration.
 
 - **Choix de la langue**, dans cet ordre : la **préférence de l'utilisateur** (réglable dans ses préférences), sinon la **langue par défaut de la garderie** (réglée dans sa configuration), sinon le français.
 - **Frontend** : tous les textes viennent de fichiers de traduction (ex. react-i18next), un par langue et par fonctionnalité. Dates, heures et nombres sont formatés selon la langue (API `Intl` du navigateur).
