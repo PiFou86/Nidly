@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 26)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 27)
 
 ---
 
@@ -233,16 +233,16 @@ Ces rôles sont copiés dans chaque nouvelle garderie, qui peut ensuite les ajus
 
 **Enfants et présences**
 
-| Rôle (type) | Fiche · lire | Fiche · modifier | Prévisions · déclarer | Présences · pointer | Présences · valider |
-|---|:-:|:-:|:-:|:-:|:-:|
-| Tuteur (Famille) | E | 🔒 | E (dates futures) | 🔒 | 🔒 |
-| Ancien tuteur (Famille) | — | — | — | — | — |
-| Éducatrice (Personnel) | G | — | — | G | G |
-| Direction d'installation (Personnel) | I | I | I | I | I |
-| Administration de la garderie (Personnel) | T | T | T | T | T |
-| Administrateur de la solution (Plateforme) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
+| Rôle (type) | Fiche · lire | Fiche · modifier | Personnes autorisées · voir les coordonnées | Prévisions · déclarer | Présences · pointer | Présences · valider |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| Tuteur (Famille) | E | 🔒 | 🔒 | E (dates futures) | 🔒 | 🔒 |
+| Ancien tuteur (Famille) | — | — | 🔒 | — | — | — |
+| Éducatrice (Personnel) | G | — | — (la gestion peut l'accorder) | — | G | G |
+| Direction d'installation (Personnel) | I | I | I | I | I | I |
+| Administration de la garderie (Personnel) | T | T | T | T | T | T |
+| Administrateur de la solution (Plateforme) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
 
-Décidé le 2026-12-08 : un parent **ne modifie pas la fiche** de son enfant. Il **inscrit les prévisions de présence**, mais ne touche **jamais aux présences passées** ni aux présences réelles. C'est un garde-fou (🔒) et une règle du domaine : une prévision ne peut viser qu'une date à venir (le délai limite exact reste à décider), et une présence passée ne se corrige que par le personnel, avec une trace.
+Décidé le 2026-12-08 : un parent **ne modifie pas la fiche** de son enfant. Il **inscrit les prévisions de présence**, mais ne touche **jamais aux présences passées** ni aux présences réelles. C'est un garde-fou (🔒) et une règle du domaine : une prévision ne peut viser qu'une date à venir (par défaut la veille à 18 h, section 12.1), et une présence passée ne se corrige que par le personnel, avec une trace.
 
 **Journal, messagerie et incidents**
 
@@ -346,6 +346,7 @@ Décidé le 2026-12-08 : les personnes autorisées sont définies **pour chaque 
 - **Facultatif** : le parent peut indiquer **qui viendra chercher l'enfant** un jour donné, en choisissant parmi les personnes autorisées de cet enfant. Ce choix accompagne la prévision du jour.
 - L'éducatrice voit la liste sur la tablette au moment du départ, même hors ligne (section 9.4).
 - **Ce que voient les tuteurs** (décidé le 2026-12-08) : seulement le **nom** et le **lien avec l'enfant** de chaque personne autorisée. Les coordonnées sont des informations personnelles **réservées à la gestion** (direction et administration). Le format de lecture des tuteurs n'a pas de champ pour les coordonnées.
+- **Éducatrices** : par défaut, elles voient le nom, le lien et la photo, sans les coordonnées; au besoin, elles passent par la gestion. C'est un droit à part, « Personnes autorisées · voir les coordonnées », que l'administrateur de la garderie peut accorder au rôle Éducatrice dans la page des rôles. Un rôle Famille ne peut jamais le recevoir (🔒).
 
 ### 6.5 Accès de soutien « en tant que »
 
@@ -567,6 +568,7 @@ Décidé le 2026-12-08 :
 - **Outil de masquage** : l'éducatrice recouvre un visage d'un aplat opaque, **dans le navigateur, avant l'envoi**. L'original non masqué ne quitte donc jamais la tablette. Le Worker réencode ensuite l'image comme d'habitude, ce qui garantit une image aplatie, sans calque ni métadonnée permettant de retrouver l'original. Un flou est exclu : il peut parfois être inversé.
 - Si une photo déjà publiée pose problème (ex. consentement révoqué), la direction la retire; une version masquée peut être republiée comme un nouveau média.
 - Chaque confirmation de l'éducatrice (« aucun enfant sans consentement n'apparaît ») est journalisée avec le média.
+- **Photo prise en groupe éphémère** : elle est diffusée par défaut aux **enfants présents** dans le groupe éphémère, et l'éducatrice peut ajuster la liste avant de publier. La vérification du consentement porte alors sur cette liste.
 
 ---
 
