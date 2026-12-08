@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 11)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 14)
 
 ---
 
@@ -126,6 +126,9 @@ Nidly/
 │   ├── Nidly.Worker/            # présentation « tâches de fond » : analyse, réencodage, purge, notifications
 │   ├── Nidly.AppHost/           # .NET Aspire : lance API, Worker, PostgreSQL, stockage, ClamAV en local
 │   └── Nidly.ServiceDefaults/   # télémétrie, vérifications de santé, résilience
+├── deploy/
+│   ├── compose/                 # docker-compose.yml : API, Worker, web, PostgreSQL, stockage S3 compatible, ClamAV
+│   └── k8s/                     # manifestes Kubernetes (Kustomize : base + surcouches), maintenus au cas où
 ├── web/                         # React + TypeScript (Vite), PWA
 │   └── src/
 │       ├── api/                 # client généré depuis OpenAPI (ne pas modifier à la main)
@@ -264,14 +267,16 @@ Décidé le 2026-12-08 : un parent **ne modifie pas la fiche** de son enfant. Il
 
 **Administration**
 
-| Rôle (type) | Paramètres (critères, conservation, quotas) | Groupes et affectations | Installations · gérer | Journal d'audit · lire | Garderies · gérer | Rôles et droits · gérer |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|
-| Tuteur (Famille) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
-| Ancien tuteur (Famille) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
-| Éducatrice (Personnel) | — | — | — | — | 🔒 | 🔒 |
-| Direction d'installation (Personnel) | I | I | — | I | 🔒 | 🔒 |
-| Administration de la garderie (Personnel) | T | T | T | T | 🔒 | T |
-| Administrateur de la solution (Plateforme) | — | — | — | — | P | P (modèles) |
+| Rôle (type) | Paramètres (critères, conservation, quotas) | Groupes et affectations | Installations · gérer | Journal d'audit · lire | Garderies · gérer | Rôles et droits · gérer | Soutien · voir en tant que personnel | Soutien · voir en tant que famille |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Tuteur (Famille) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
+| Ancien tuteur (Famille) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
+| Éducatrice (Personnel) | — | — | — | — | 🔒 | 🔒 | 🔒 | 🔒 |
+| Direction d'installation (Personnel) | I | I | — | I | 🔒 | 🔒 | 🔒 | 🔒 |
+| Administration de la garderie (Personnel) | T | T | T | T | 🔒 | T | 🔒 | 🔒 |
+| Administrateur de la solution (Plateforme) | — | — | — | — | P | P (modèles) | P | P |
+| Soutien technique (Plateforme) | — | — | — | — | — | — | P | — |
+| Soutien de premier niveau (Plateforme) | — | — | — | — | — | — | — | — |
 
 ### 5.3 Garde-fous codés
 
@@ -332,7 +337,9 @@ La garde avec restrictions (ordonnance du tribunal) et la visibilité des conver
 Décidé le 2026-12-08. Pour aider un utilisateur, l'administrateur de la solution peut **voir l'application en tant que** cet utilisateur (« XYZ »).
 
 - **Lecture seule.** Le décorateur d'autorisation refuse toute commande pendant une session de soutien, et la transaction de base de données est ouverte en `READ ONLY` : même un bogue ne pourrait rien modifier.
-- **Temporaire.** La session de soutien a une durée maximale, puis elle se termine d'elle-même. Elle exige une réauthentification avec 2FA et un **motif** écrit.
+- **Temporaire.** La session de soutien se termine d'elle-même après **5 minutes d'inactivité**, et au plus tard après une durée maximale absolue (1 heure, réglable), même si elle est active. Elle exige une réauthentification avec 2FA et un **motif** écrit.
+- **Sans autorisation préalable de la garderie**, mais toujours journalisée (décidé le 2026-12-08).
+- **Droits séparés selon le type de personne de soutien.** Deux droits de plateforme distincts : « Soutien · voir en tant que personnel » et « Soutien · voir en tant que famille ». Ils ne sont donnés qu'aux rôles de soutien qui en ont besoin (ex. un soutien technique peut voir en tant qu'éducatrice, mais pas en tant que parent; un soutien de premier niveau n'a aucun des deux). Ce sont les seuls droits de plateforme qui touchent indirectement aux données des enfants, toujours en lecture seule.
 - **Visible.** Un **bandeau rouge** en haut de chaque écran indique « Vous voyez Nidly en tant que XYZ », avec un bouton **Revenir à mon compte**.
 - **Mêmes limites que XYZ.** Le soutien voit exactement ce que XYZ voit, ni plus ni moins : les mêmes droits, la même garderie, les mêmes portées. Les notes au dossier restent invisibles si XYZ est un parent.
 - **Journalisé.** Le début, la fin et **chaque consultation** sont écrits dans le journal d'audit, avec le compte réel du soutien et le compte de XYZ, le motif, la date et l'heure, l'adresse IP, le type d'appareil et le navigateur. La garderie voit ces entrées dans son journal d'audit.
@@ -502,6 +509,18 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 - **Temps** : une interface `IHorloge` partout (jamais `DateTime.Now`), avec le fuseau de l'installation. Indispensable pour tester les règles « la veille à 18 h » ou « groupe d'attache à la date de publication ».
 - **Erreurs** : `ProblemDetails` partout, jamais de trace de pile ni de détail interne dans une réponse.
 
+### 11.1 Hébergement et déploiement
+
+Décidé le 2026-12-08 : **en local avec Docker Compose** pour le moment, et des **manifestes Kubernetes maintenus** au cas où.
+
+- **Développement** : .NET Aspire lance tout sur le poste du développeur.
+- **Exécution** : `deploy/compose/docker-compose.yml` lance l'API, le Worker, le frontend, PostgreSQL, un stockage objet compatible S3 (ex. MinIO, à valider selon sa licence) et ClamAV. Le stockage objet passe par l'interface `IStockageFichiers` : passer plus tard à Azure Blob ou à S3 ne change que l'infrastructure.
+- **Kubernetes** : `deploy/k8s/` reprend les mêmes services (Kustomize, avec une base et des surcouches). Pour qu'il ne prenne pas de retard sur Compose, la CI valide les deux à chaque PR (`docker compose config`, kubeconform et kube-linter), et les tests e2e et ZAP tournent sur la pile Compose.
+- **Conteneurs durcis** : images minimales, utilisateur non root, système de fichiers en lecture seule, aucune capacité Linux superflue; Hadolint dans la CI.
+- **Réseaux séparés** : PostgreSQL et ClamAV ne sont pas exposés à l'extérieur; le Worker n'a pas d'accès Internet.
+- **Secrets** : jamais dans le dépôt; fichiers de secrets Docker (et `Secret` Kubernetes) fournis au démarrage.
+- **Sauvegardes** : sauvegarde chiffrée et testée de la base et du stockage, même en local, puisqu'il s'agit de données d'enfants (Loi 25).
+
 ---
 
 ## 12. Choix ouverts et recommandations
@@ -510,7 +529,8 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 |---|---|---|---|
 | 1 | ✅ **Isolation des garderies** | Décidé : base partagée, installation dédiée possible plus tard pour une très grosse garderie (section 8.2). | — |
 | 2 | ✅ **Qui configure les rôles** | Décidé : chaque garderie, seulement par son administrateur (section 5). | — |
-| 3 | ✅ **Accès de soutien** | Décidé : « en tant que », lecture seule, temporaire, bandeau rouge, journalisé (section 6.4). | Sous-questions à trancher : durée maximale de la session de soutien (recommandé : 30 minutes) et **autorisation préalable de la garderie** (recommandé : oui, la garderie active l'accès de soutien, ou au moins elle est avisée à chaque session). |
+| 3 | ✅ **Accès de soutien** | Décidé : « en tant que », lecture seule, fin après 5 minutes d'inactivité, sans autorisation préalable de la garderie mais journalisé, droits séparés selon le type de soutien (section 6.4). | Garder aussi une durée maximale absolue (1 heure, réglable). |
+| 12 | ✅ **Hébergement** | Décidé : en local avec Docker Compose pour le moment; manifestes Kubernetes maintenus au cas où (section 11.1). | — |
 | 4 | ✅ **Forme de la couche application** | Décidé : un gestionnaire par cas d'utilisation, regroupés par fonctionnalité, avec décorateurs (autorisation, validation, audit). Sans MediatR (licence commerciale depuis 2025) : un petit répartiteur maison. | — |
 | 5 | ✅ **Style d'API** | Décidé : API minimales, **bien rangées** (section 3.1). | — |
 | 6 | **Lectures** | Tout passer par les dépôts · des classes de lecture dédiées aux écrans | **Écritures par les dépôts, lectures par des classes dédiées.** Pour modifier, on charge l'objet métier complet (ex. un `Enfant` avec ses règles) par son dépôt. Pour afficher un écran, une classe de lecture (ex. `IJournalLectures.JourneePourParentAsync`) va chercher seulement les colonnes affichées, directement dans le format de l'écran. Plus rapide, et chaque public a son format : celui du parent n'a même pas de champ pour les notes au dossier. Les **formats de lecture (DTO) et les interfaces des classes de lecture sont définis dans la couche application**; leurs implémentations (requêtes EF Core) sont dans l'infrastructure. L'API renvoie ces DTO tels quels. |
