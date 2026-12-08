@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 3)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 6)
 
 ---
 
@@ -115,7 +115,7 @@ Nidly/
 │   │   ├── Antivirus/           # client ClamAV
 │   │   ├── Medias/              # réencodage d'images et de vidéos, retrait des métadonnées
 │   │   ├── Courriel/
-│   │   ├── Identite/            # ASP.NET Core Identity, clés passkeys, 2FA
+│   │   ├── Identite/            # ASP.NET Core Identity, passkeys, 2FA, fournisseurs OpenID Connect dynamiques, coffre de secrets
 │   │   └── Taches/              # boîte d'envoi (outbox), planification
 │   ├── Nidly.Infrastructure.PostgreSql/  # Npgsql, migrations, sécurité par ligne : le seul projet propre à PostgreSQL
 │   ├── Nidly.Api/               # présentation HTTP
@@ -325,6 +325,17 @@ Objectif : reconnaître un script ou un robot qui utilise un compte (compte vol�
 - **Faux positifs** : la saisie de groupe (« appliquer à tous ») envoie une seule requête, donc une éducatrice rapide n'est pas pénalisée. Les seuils démarrent en **mode observation** (journalisation seulement) pour être ajustés sur des données réelles avant de bloquer quoi que ce soit.
 - **Tests** : un script qui rejoue des actions à intervalle fixe doit être détecté; un parcours e2e Playwright avec des délais humains variables ne doit pas l'être.
 
+### 6.6 Connexion : comptes internes et fournisseurs externes
+
+Décidé le 2026-12-08 : **ASP.NET Core Identity** pour les comptes internes (mot de passe, passkeys, 2FA), et la possibilité d'**ajouter des fournisseurs externes par configuration dans l'application**, au minimum **Microsoft** (Entra ID et comptes Microsoft, en OpenID Connect).
+
+- **Configurer un fournisseur** : une page d'administration permet d'ajouter un fournisseur OpenID Connect (Microsoft d'abord, d'autres plus tard) sans redéployer : identifiant du client, locataire Entra permis, domaines permis. Le **secret** est envoyé une seule fois, puis rangé dans un coffre de secrets (ex. Azure Key Vault) ou chiffré en base; il n'est jamais réaffiché. Les schémas d'authentification sont chargés dynamiquement par l'API. Droit : « Fournisseurs d'identité · gérer », réservé à l'administrateur de la solution; une garderie peut ensuite activer un fournisseur pour son personnel et le restreindre à son propre locataire Microsoft.
+- **Lier à un compte interne** : le compte Nidly existe toujours d'abord (invitation). Une fois connecté avec son compte interne et sa 2FA, l'utilisateur clique « Lier mon compte Microsoft ». Nidly enregistre l'**identifiant immuable** du compte Microsoft (locataire + objet), jamais le courriel : on ne lie **jamais automatiquement** un compte externe à partir d'un courriel identique, ce qui empêcherait une prise de contrôle par un courriel usurpé. Un compte Microsoft inconnu ne crée pas de compte.
+- **Délier** exige une réauthentification. Un administrateur de la garderie peut délier le compte d'un employé (ex. départ). Liaison, déliaison et chaque connexion externe vont au journal d'audit.
+- **2FA** : pour le personnel, une connexion Microsoft compte comme 2FA seulement si Microsoft confirme une authentification multifacteur (revendication `amr`); sinon Nidly demande sa propre 2FA.
+- **Couches** : le domaine porte les connexions externes du `Compte`; l'application a les cas d'utilisation (`ConfigurerFournisseur`, `LierConnexionExterne`, `DelierConnexionExterne`); l'infrastructure a les gestionnaires OpenID Connect et le coffre de secrets.
+- **Tests** : la liaison exige une session interne authentifiée; un courriel identique ne lie rien; un compte externe d'un locataire non permis est refusé; le secret n'apparaît dans aucune réponse ni aucun journal.
+
 ---
 
 ## 7. Validation : où et comment
@@ -476,11 +487,11 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 | 1 | ✅ **Isolation des garderies** | Décidé : base partagée, installation dédiée possible plus tard pour une très grosse garderie (section 8.2). | — |
 | 2 | ✅ **Qui configure les rôles** | Décidé : chaque garderie, seulement par son administrateur (section 5). | — |
 | 3 | ✅ **Accès de soutien** | Décidé : « en tant que », lecture seule, temporaire, bandeau rouge, journalisé (section 6.4). | Sous-questions à trancher : durée maximale de la session de soutien (recommandé : 30 minutes) et **autorisation préalable de la garderie** (recommandé : oui, la garderie active l'accès de soutien, ou au moins elle est avisée à chaque session). |
-| 4 | **Forme de la couche application** | Services par fonctionnalité (`PresenceService` avec plusieurs méthodes) · un gestionnaire par cas d'utilisation | **Un gestionnaire par cas d'utilisation**, regroupés par fonctionnalité. L'autorisation, la validation et l'audit s'appliquent alors automatiquement par décorateurs, sans risque d'oubli dans une méthode. Sans MediatR (licence commerciale depuis 2025) : un petit répartiteur maison, quelques dizaines de lignes. |
+| 4 | ✅ **Forme de la couche application** | Décidé : un gestionnaire par cas d'utilisation, regroupés par fonctionnalité, avec décorateurs (autorisation, validation, audit). Sans MediatR (licence commerciale depuis 2025) : un petit répartiteur maison. | — |
 | 5 | **Style d'API** | API minimales · contrôleurs MVC | **API minimales** avec un groupe de points de terminaison par fonctionnalité : plus légères, validation intégrée en .NET 10, et la couche reste mince par construction. |
 | 6 | **Lectures** | Dépôts pour tout · requêtes de lecture dédiées | **Dépôts pour les écritures** (agrégats du domaine) et **requêtes de lecture dédiées** (projections EF Core directement vers les modèles de lecture) pour les écrans. Plus rapide, et chaque public a sa projection. |
-| 7 | **Identité** | ASP.NET Core Identity dans l'application · fournisseur externe (Keycloak, Entra External ID, Auth0) | **ASP.NET Core Identity** au départ, avec passkeys et 2FA pour le personnel, derrière une interface pour pouvoir passer à un fournisseur OpenID Connect si un client l'exige. |
-| 8 | **Tâches de fond** | Services hébergés dans l'API · processus Worker séparé | **Worker séparé** dès le départ, surtout pour isoler l'analyse et le réencodage des fichiers déposés. |
+| 7 | ✅ **Identité** | Décidé : ASP.NET Core Identity (passkeys, 2FA), plus des fournisseurs externes configurables dans l'application, au minimum Microsoft, liés à un compte interne (section 6.6). | — |
+| 8 | ✅ **Tâches de fond** | Décidé : processus `Nidly.Worker` séparé dès le départ. | — |
 | 9 | **Dépôt** | Un seul dépôt · un dépôt backend et un frontend | **Un seul dépôt** (backend, frontend, e2e) : une PR change l'API, le client généré et les tests e2e ensemble. |
 | 10 | **Projets par module** | 4 projets découpés en dossiers · un projet par fonctionnalité et par couche | **4 projets avec un dossier par fonctionnalité** pour commencer. Les tests d'architecture peuvent aussi interdire les références croisées entre fonctionnalités; on découpera en projets seulement si le besoin apparaît. |
 | 11 | **Réaction aux actions automatisées** | Journaliser seulement · ralentir · bloquer | **Réaction progressive** (section 6.5) : journaliser, puis ralentir, puis réauthentifier, puis suspendre la session avec alerte. Seuils réglés d'abord en mode observation, pour éviter de bloquer une éducatrice rapide. |
