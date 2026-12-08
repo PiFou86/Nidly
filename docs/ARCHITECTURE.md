@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 6)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 9)
 
 ---
 
@@ -142,6 +142,30 @@ Nidly/
 ```
 
 Les noms de code sont en **français** pour coller au vocabulaire du plan (groupe d'attache, mot du personnel, note au dossier). Les termes techniques de .NET gardent leur nom anglais (`DbContext`, `Program`).
+
+### 3.1 Ranger les API minimales
+
+Pas de contrôleurs, mais rien dans `Program.cs` non plus :
+
+- **un fichier par fonctionnalité** dans `Nidly.Api/Points/` (ex. `PointsPresences.cs`), qui déclare un groupe de routes (`/api/presences`) avec ses règles communes (authentification, limite de débit, étiquette OpenAPI);
+- chaque fichier implémente une petite interface `IPointsFonctionnalite`; `Program.cs` se limite à `app.MapPointsNidly()`, qui les trouve tous;
+- **un point de terminaison = un cas d'utilisation** : il lit la requête, appelle le cas d'utilisation et traduit le résultat en réponse HTTP. Rien d'autre;
+- un test d'architecture vérifie qu'aucune route n'est déclarée dans `Program.cs` et qu'aucun point de terminaison ne contient de logique métier ni d'accès aux données.
+
+```csharp
+public sealed class PointsPresences : IPointsFonctionnalite
+{
+    public void Map(IEndpointRouteBuilder app)
+    {
+        var groupe = app.MapGroup("/api/groupes/{groupeId}/presences")
+            .RequireAuthorization()
+            .WithTags("Présences");
+
+        groupe.MapPost("/arrivees", (PointerArrivee commande, IRepartiteur r, CancellationToken ct)
+            => r.EnvoyerAsync(commande, ct).VersReponseHttp());
+    }
+}
+```
 
 ---
 
@@ -488,11 +512,11 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 | 2 | ✅ **Qui configure les rôles** | Décidé : chaque garderie, seulement par son administrateur (section 5). | — |
 | 3 | ✅ **Accès de soutien** | Décidé : « en tant que », lecture seule, temporaire, bandeau rouge, journalisé (section 6.4). | Sous-questions à trancher : durée maximale de la session de soutien (recommandé : 30 minutes) et **autorisation préalable de la garderie** (recommandé : oui, la garderie active l'accès de soutien, ou au moins elle est avisée à chaque session). |
 | 4 | ✅ **Forme de la couche application** | Décidé : un gestionnaire par cas d'utilisation, regroupés par fonctionnalité, avec décorateurs (autorisation, validation, audit). Sans MediatR (licence commerciale depuis 2025) : un petit répartiteur maison. | — |
-| 5 | **Style d'API** | API minimales · contrôleurs MVC | **API minimales** avec un groupe de points de terminaison par fonctionnalité : plus légères, validation intégrée en .NET 10, et la couche reste mince par construction. |
-| 6 | **Lectures** | Dépôts pour tout · requêtes de lecture dédiées | **Dépôts pour les écritures** (agrégats du domaine) et **requêtes de lecture dédiées** (projections EF Core directement vers les modèles de lecture) pour les écrans. Plus rapide, et chaque public a sa projection. |
+| 5 | ✅ **Style d'API** | Décidé : API minimales, **bien rangées** (section 3.1). | — |
+| 6 | **Lectures** | Tout passer par les dépôts · des classes de lecture dédiées aux écrans | **Écritures par les dépôts, lectures par des classes dédiées.** Pour modifier, on charge l'objet métier complet (ex. un `Enfant` avec ses règles) par son dépôt. Pour afficher un écran, une classe de lecture (ex. `IJournalLectures.JourneePourParentAsync`) va chercher seulement les colonnes affichées, directement dans le format de l'écran. Plus rapide, et chaque public a son format : celui du parent n'a même pas de champ pour les notes au dossier. |
 | 7 | ✅ **Identité** | Décidé : ASP.NET Core Identity (passkeys, 2FA), plus des fournisseurs externes configurables dans l'application, au minimum Microsoft, liés à un compte interne (section 6.6). | — |
 | 8 | ✅ **Tâches de fond** | Décidé : processus `Nidly.Worker` séparé dès le départ. | — |
-| 9 | **Dépôt** | Un seul dépôt · un dépôt backend et un frontend | **Un seul dépôt** (backend, frontend, e2e) : une PR change l'API, le client généré et les tests e2e ensemble. |
+| 9 | ✅ **Dépôt** | Décidé pour le moment : un seul dépôt (backend, frontend, e2e). | — |
 | 10 | **Projets par module** | 4 projets découpés en dossiers · un projet par fonctionnalité et par couche | **4 projets avec un dossier par fonctionnalité** pour commencer. Les tests d'architecture peuvent aussi interdire les références croisées entre fonctionnalités; on découpera en projets seulement si le besoin apparaît. |
 | 11 | **Réaction aux actions automatisées** | Journaliser seulement · ralentir · bloquer | **Réaction progressive** (section 6.5) : journaliser, puis ralentir, puis réauthentifier, puis suspendre la session avec alerte. Seuils réglés d'abord en mode observation, pour éviter de bloquer une éducatrice rapide. |
 
