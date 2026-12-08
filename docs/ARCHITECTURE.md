@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 28)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 30)
 
 ---
 
@@ -571,6 +571,18 @@ sequenceDiagram
 
 - Le Worker tourne dans un conteneur à part, **sans accès réseau sortant** autre que ClamAV, le stockage et la base, et avec un compte de base de données limité aux tables des médias.
 - Les fichiers ne sont jamais servis par l'API : le parent reçoit un **lien signé valide quelques minutes**, après vérification de sa portée.
+
+#### Vidéos, quotas et rétention
+
+Décidé le 2026-12-08 :
+
+- **Vidéos de 5 minutes au maximum.** La durée est vérifiée deux fois : dans le navigateur avant l'envoi (refus rapide) et par le Worker sur le fichier réel. Le réencodage d'une vidéo de 5 minutes est long : il se fait dans le Worker, une vidéo à la fois par conteneur, avec une limite de temps et de mémoire.
+- **Quota de stockage** et **délai de rétention des médias** : deux paramètres en cascade (section 12.1), réglables par garderie puis par installation. Le quota est vérifié avant d'accepter l'envoi (taille annoncée) et après le réencodage (taille réelle). La direction voit l'espace utilisé et reçoit une alerte à 80 %.
+- À la fin du délai de rétention, le Worker supprime les médias (fichiers et métadonnées) et le journalise. Les médias liés à un incident ou à une note au dossier suivent leur propre règle de conservation.
+
+#### Documents internes
+
+Décidé le 2026-12-08 : des **documents internes** peuvent être rattachés aux **notes au dossier**. Ils suivent exactement les droits des notes au dossier (personnel seulement, jamais les parents) : ils sont dans un espace de stockage et une table à part, et aucun format de lecture destiné aux parents ne peut les référencer (test d'architecture). Le dépôt passe par le même pipeline de sécurité que les autres fichiers.
 
 #### Consentement photo et masquage d'un visage
 
