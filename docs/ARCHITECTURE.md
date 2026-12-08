@@ -598,7 +598,7 @@ Chaque paramètre déclare dans le code les niveaux où il peut être changé et
 
 ### 12.2 Plusieurs langues
 
-Décidé le 2026-12-08 : l'application est **multilingue**, en commençant par le français (Québec).
+Décidé le 2026-12-08 : l'application est **multilingue**. Langues prévues : **français** (Québec, `fr-CA`, langue de référence), **anglais** (`en-CA`), **espagnol** et **portugais**. Variantes proposées pour l'espagnol et le portugais : `es-419` (Amérique latine) et `pt-BR` (Brésil), à confirmer. Ajouter une langue ne demande que ses fichiers de traduction et son activation dans la configuration.
 
 - **Choix de la langue**, dans cet ordre : la **préférence de l'utilisateur** (réglable dans ses préférences), sinon la **langue par défaut de la garderie** (réglée dans sa configuration), sinon le français.
 - **Frontend** : tous les textes viennent de fichiers de traduction (ex. react-i18next), un par langue et par fonctionnalité. Dates, heures et nombres sont formatés selon la langue (API `Intl` du navigateur).
