@@ -3,7 +3,7 @@
 > Proposition, à valider. Elle s'appuie sur le plan fonctionnel (`docs/PLAN.md`, PR #1) :
 > backend .NET 10, frontend React + TypeScript, PostgreSQL, sécurité maximale.
 >
-> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 17)
+> Dernière mise à jour : 2026-12-08 (réponses aux questions 1 à 20)
 
 ---
 
@@ -17,6 +17,7 @@
 - **Des droits fixes, des rôles configurables.** La liste des droits est fixée dans le code (un droit par action). Les rôles sont des données : l'administrateur de la solution les crée et leur attribue des droits dans une page, comme dans un CRM (section 5). Des garde-fous codés empêchent qu'un rôle de parent reçoive un droit interne, même par erreur.
 - **L'autorisation se décide dans la couche application**, puis elle est renforcée par la base de données. Toute requête est **refusée par défaut**.
 - **PostgreSQL derrière une abstraction** : l'application ne connaît que des interfaces; tout ce qui est propre à PostgreSQL vit dans un seul projet de l'infrastructure (section 8).
+- **Hors ligne dès le départ** : la tablette de l'éducatrice continue de fonctionner sans réseau; les actions sont mises en file et synchronisées au retour de la connexion (section 9).
 - **Chaque public a ses propres modèles de lecture** : un parent ne reçoit jamais un objet qui pourrait contenir une note au dossier ou les coordonnées d'un autre tuteur.
 - **Des tests d'architecture** font échouer la CI si une couche viole les règles de dépendance.
 
@@ -89,7 +90,7 @@ Nidly/
 │   │   ├── Commun/              # Entite, ObjetValeur, EvenementDomaine, Resultat, Identifiants typés
 │   │   ├── Plateforme/          # Garderie, Compte, Affectation, Role, Droit, Portee (+ garde-fous)
 │   │   ├── Structure/           # F1 : Installation, Groupe, GroupeEphemere
-│   │   ├── Enfants/             # F1-F2 : Enfant, Tuteur, LienTuteur, Allergie, Consentement
+│   │   ├── Enfants/             # F1-F2 : Enfant, Tuteur, LienTuteur, PersonneAutorisee, Allergie, Consentement
 │   │   ├── Presences/           # F3 : Prevision, Presence, JourneeValidee
 │   │   ├── Journal/             # F4 : Critere, Observation, MotDuPersonnel
 │   │   ├── Messagerie/          # F5 : Conversation, Message, Destinataire, Annonce
@@ -202,7 +203,7 @@ Quand un compte a des liens dans plusieurs garderies, il choisit la **garderie a
 
 ### 4.3 L'administrateur de la solution
 
-C'est l'exploitant de la plateforme (l'équipe Nidly). Il crée les garderies, gère les **modèles de rôles** proposés aux nouvelles garderies (section 5) et fait le soutien. Il n'a **aucun accès direct aux données des enfants** : ses tables (garderies, modèles de rôles) sont hors des garderies, et aucun rôle de plateforme ne peut recevoir un droit sur les données d'un enfant (garde-fou, section 5.3). Pour le soutien, il passe par un accès « en tant que », en lecture seule, temporaire et journalisé (section 6.4).
+C'est l'exploitant de la plateforme (l'équipe Nidly). Il crée les garderies, gère les **modèles de rôles** proposés aux nouvelles garderies (section 5) et fait le soutien. Il n'a **aucun accès direct aux données des enfants** : ses tables (garderies, modèles de rôles) sont hors des garderies, et aucun rôle de plateforme ne peut recevoir un droit sur les données d'un enfant (garde-fou, section 5.3). Pour le soutien, il passe par un accès « en tant que », en lecture seule, temporaire et journalisé (section 6.5).
 
 ---
 
@@ -332,7 +333,17 @@ L'isolation ne repose pas seulement sur des vérifications, mais aussi sur la **
 
 La garde avec restrictions (ordonnance du tribunal) et la visibilité des conversations entre tuteurs ne sont pas tranchées. L'architecture les prévoit : le lien tuteur ↔ enfant porte des **restrictions** (ex. `PeutVoirMedias`, `PeutVoirPresences`), lues par le `IPorteeResolver`. On commence avec « aucune restriction » et la règle s'ajoutera sans changer la structure.
 
-### 6.4 Accès de soutien « en tant que »
+### 6.4 Personnes autorisées à venir chercher l'enfant
+
+Décidé le 2026-12-08 : les personnes autorisées sont définies **pour chaque enfant**, pas pour la famille, parce que les familles recomposées n'ont pas toutes les mêmes personnes autorisées pour chaque enfant.
+
+- Dans le domaine, une `PersonneAutorisee` appartient à un `Enfant` : nom, lien avec l'enfant, téléphone, photo facultative, période de validité facultative. Deux frères et sœurs peuvent donc avoir des listes différentes.
+- Elle fait partie de la **fiche** : seuls la direction et l'administration la modifient (droit « Fiche · modifier »), puisqu'un parent ne modifie pas la fiche.
+- **Facultatif** : le parent peut indiquer **qui viendra chercher l'enfant** un jour donné, en choisissant parmi les personnes autorisées de cet enfant. Ce choix accompagne la prévision du jour.
+- L'éducatrice voit la liste sur la tablette au moment du départ, même hors ligne (section 9.4).
+- ❓ Confidentialité entre tuteurs : un tuteur voit-il les coordonnées d'une personne autorisée ajoutée à la demande de l'autre tuteur (ex. son nouveau conjoint) ? Hypothèse : il voit le **nom et le lien**, mais pas les coordonnées, comme pour les autres tuteurs.
+
+### 6.5 Accès de soutien « en tant que »
 
 Décidé le 2026-12-08. Pour aider un utilisateur, l'administrateur de la solution peut **voir l'application en tant que** cet utilisateur (« XYZ »).
 
@@ -346,7 +357,7 @@ Décidé le 2026-12-08. Pour aider un utilisateur, l'administrateur de la soluti
 
 Dans le code, l'utilisateur courant porte deux identités : l'**acteur réel** (le soutien) et l'**identité vue** (XYZ). Les droits se calculent sur l'identité vue; l'audit enregistre les deux.
 
-### 6.5 Détection des actions automatisées
+### 6.6 Détection des actions automatisées
 
 Objectif : reconnaître un script ou un robot qui utilise un compte (compte volé, aspiration de données) à partir du **rythme des actions**.
 
@@ -356,7 +367,7 @@ Objectif : reconnaître un script ou un robot qui utilise un compte (compte vol�
 - **Faux positifs** : la saisie de groupe (« appliquer à tous ») envoie une seule requête, donc une éducatrice rapide n'est pas pénalisée. Les seuils démarrent en **mode observation** (journalisation seulement) pour être ajustés sur des données réelles avant de bloquer quoi que ce soit.
 - **Tests** : un script qui rejoue des actions à intervalle fixe doit être détecté; un parcours e2e Playwright avec des délais humains variables ne doit pas l'être.
 
-### 6.6 Connexion : comptes internes et fournisseurs externes
+### 6.7 Connexion : comptes internes et fournisseurs externes
 
 Décidé le 2026-12-08 : **ASP.NET Core Identity** pour les comptes internes (mot de passe, passkeys, 2FA), et la possibilité d'**ajouter des fournisseurs externes par configuration dans l'application**, au minimum **Microsoft** (Entra ID et comptes Microsoft, en OpenID Connect).
 
@@ -443,9 +454,72 @@ SQL Server offre aussi une sécurité par ligne (politiques de sécurité), donc
 
 ---
 
-## 9. Parcours typiques
+## 9. Mode hors ligne et synchronisation
 
-### 9.1 Une requête simple : l'éducatrice pointe une arrivée
+Décidé le 2026-12-08 : le mode hors ligne est **prévu dès le départ**, parce qu'il touche toutes les couches. Le Wi-Fi d'une garderie est souvent instable, et l'éducatrice doit pouvoir continuer à travailler.
+
+### 9.1 Ce qui fonctionne hors ligne
+
+| Public | Hors ligne | Explication |
+|---|---|---|
+| **Personnel** (tablette) | Pointer les arrivées et départs, saisir le journal, rédiger un incident, prendre des photos et des vidéos (envoyées plus tard). Consulter la liste du jour de ses groupes avec les **allergies** et les personnes autorisées. | C'est la saisie de la journée, celle qui ne doit jamais bloquer. |
+| **Parents** (téléphone) | Lecture seulement de ce qui a déjà été chargé (la dernière journée vue). | Les prévisions ont un délai limite vérifié par le serveur : elles se font en ligne. |
+| **Tout le monde** | L'application s'ouvre et affiche clairement « Hors ligne · N actions en attente ». | |
+
+Le reste (administration, rôles, paramètres, messagerie) demande une connexion.
+
+### 9.2 Principe : une file de commandes
+
+```mermaid
+sequenceDiagram
+    participant UI as Écran (tablette)
+    participant F as File locale (IndexedDB)
+    participant API as Nidly.Api /api/synchro
+    participant APP as Application
+    UI->>F: commande (identifiant unique, heure de l'action, appareil)
+    Note over UI,F: l'écran se met à jour tout de suite (affichage optimiste)
+    F-->>API: à la reconnexion, envoi par lots, dans l'ordre
+    API->>APP: chaque commande passe par le pipeline habituel
+    APP-->>API: acceptée · déjà reçue · conflit · refusée
+    API-->>F: résultat par commande
+    F-->>UI: retire les commandes traitées, signale conflits et refus
+```
+
+- **Côté client** : le service worker garde l'application disponible sans réseau; les commandes en attente et les données du jour sont dans **IndexedDB**. L'envoi se fait à la reconnexion, à l'ouverture de l'application et, quand le navigateur le permet, en arrière-plan. L'application demande un stockage **persistant** au navigateur pour éviter qu'il efface la file.
+- **Côté serveur** : un point d'entrée `POST /api/synchro/commandes` reçoit un lot. Chaque commande repasse par **exactement le même pipeline** qu'en ligne : autorisation avec les droits **actuels** (un droit retiré pendant la déconnexion fait refuser la commande), validation, règles du domaine, audit.
+- **Idempotence** : chaque commande a un identifiant unique créé par l'appareil. Le serveur garde ceux qu'il a déjà traités : une commande envoyée deux fois n'est appliquée qu'une fois.
+- **Récupérer les changements** : `GET /api/synchro/changements?depuis=<jeton>` renvoie seulement ce qui a changé dans la portée de l'utilisateur depuis sa dernière synchronisation, dans les mêmes formats de lecture qu'en ligne. Chaque table synchronisée a une colonne de **version** croissante (une séquence, portable d'une base à l'autre).
+
+### 9.3 Conséquences sur le domaine et l'application
+
+- **Deux heures pour chaque action** : l'**heure de l'action** (sur la tablette) et l'**heure de réception** (au serveur). Les règles métier utilisent l'heure de l'action; l'audit garde les deux. Une heure dans le futur, ou trop ancienne (ex. plus de 72 heures), est mise en révision au lieu d'être appliquée.
+- **Des faits plutôt que des écrasements** : « arrivée de Léa à 8 h 02 » est un fait ajouté, pas un champ « présent = vrai » qu'on écrase. Deux tablettes qui pointent la même arrivée ne s'annulent pas : le domaine garde la première et signale l'écart.
+- **Conflits** : jamais de « le dernier qui écrit gagne » sur une donnée sensible. Un conflit (ex. observation saisie sur une journée validée entre-temps) devient une **correction à confirmer** dans une liste « À résoudre » de l'éducatrice ou de la direction.
+- **Contrat** : toute commande utilisable hors ligne implémente `ICommandeSynchronisable` (identifiant unique, heure de l'action, appareil). Un test d'architecture le vérifie.
+
+### 9.4 Sécurité des données sur l'appareil
+
+Des données d'enfants stockées sur une tablette, c'est un risque. On le réduit :
+
+- **minimum de données** : seulement les groupes du jour de l'utilisateur, et seulement les champs utiles (nom, photo, allergies, personnes autorisées);
+- **durée limitée** : les données locales expirent à la fin de la journée et sont effacées à la déconnexion; un mode **tablette partagée** efface tout au changement d'utilisateur;
+- **chiffrement local** avec une clé non exportable du navigateur (Web Crypto). Soyons clairs : ça protège contre la copie des fichiers de l'appareil, pas contre un script qui tournerait dans l'application elle-même. D'où l'importance de la CSP stricte;
+- **session** : on peut continuer à saisir hors ligne dans une session déjà ouverte, mais l'envoi exige une session valide; si elle a expiré, l'utilisateur se reconnecte et la file est conservée;
+- la synchronisation par lots n'est pas comptée comme un comportement de robot (section 6.6) : on mesure le rythme sur les heures d'action, pas sur la rafale d'envoi.
+
+### 9.5 Tests
+
+- Playwright avec le réseau coupé (`setOffline`) : saisir, recharger la page, reconnecter, vérifier que tout est arrivé une seule fois.
+- Rejouer deux fois le même lot : aucun doublon.
+- Droit retiré pendant la déconnexion : la commande est refusée et signalée.
+- Conflits : journée validée pendant la déconnexion, double pointage depuis deux tablettes.
+- Expiration et effacement des données locales, changement d'utilisateur sur une tablette partagée.
+
+---
+
+## 10. Parcours typiques
+
+### 10.1 Une requête simple : l'éducatrice pointe une arrivée
 
 1. `POST /api/groupes/{id}/presences/arrivees` : l'API vérifie l'authentification, le jeton anti-CSRF et la limite de débit, puis appelle le cas d'utilisation `PointerArrivee`.
 2. Décorateurs de l'application, dans l'ordre : **journalisation** → **autorisation** (droit « Présences · pointer », l'enfant est-il dans un groupe de l'éducatrice aujourd'hui?) → **validation** → **transaction** → **audit**.
@@ -453,7 +527,7 @@ SQL Server offre aussi une sécurité par ligne (politiques de sécurité), donc
 4. L'infrastructure enregistre tout en une transaction, avec l'événement dans la **boîte d'envoi** (outbox).
 5. Le Worker publie l'événement : mise à jour du tableau du groupe en temps réel (SignalR), notification au tuteur si configurée.
 
-### 9.2 Un dépôt de média (F6)
+### 10.2 Un dépôt de média (F6)
 
 ```mermaid
 sequenceDiagram
@@ -483,7 +557,7 @@ sequenceDiagram
 
 ---
 
-## 10. Stratégie de tests par couche
+## 11. Stratégie de tests par couche
 
 Objectif du plan : **plus de 80 %** de couverture (lignes et branches), mesurée à part pour le backend et le frontend.
 
@@ -502,7 +576,7 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 
 ---
 
-## 11. Autres choix structurants
+## 12. Autres choix structurants
 
 - **Authentification du frontend** : modèle **BFF** (le frontend est servi par la même origine que l'API). Cookie de session `HttpOnly`, `Secure`, `SameSite=Strict`, aucun jeton dans le stockage du navigateur. Protection anti-CSRF.
 - **Audit (Loi 25)** : un décorateur de l'application écrit les consultations et modifications dans une table d'audit **en ajout seulement** (le rôle de l'application ne peut ni la modifier ni la supprimer). Chaque entrée contient : date et heure (UTC, affichées dans le fuseau de l'installation), garderie, compte réel, compte vu « en tant que » s'il y a lieu, droit utilisé, ressource visée, description, résultat (permis ou refusé), adresse IP, type d'appareil et navigateur (agent utilisateur), identifiant de session et identifiant de corrélation de la requête.
@@ -510,7 +584,15 @@ Option à considérer plus tard : **tests de mutation** (Stryker.NET) sur le dom
 - **Temps** : une interface `IHorloge` partout (jamais `DateTime.Now`), avec le fuseau de l'installation. Indispensable pour tester les règles « la veille à 18 h » ou « groupe d'attache à la date de publication ».
 - **Erreurs** : `ProblemDetails` partout, jamais de trace de pile ni de détail interne dans une réponse.
 
-### 11.1 Plusieurs langues
+### 12.1 Paramètres en cascade
+
+Plusieurs réglages existent à plusieurs niveaux (délai des prévisions, langue, 2FA, heure de publication du journal…). Un seul mécanisme les gère : **plateforme → garderie → installation**. On prend la valeur du niveau le plus précis qui en a une.
+
+Exemple décidé le 2026-12-08 : le **délai limite des prévisions** vaut par défaut **la veille à 18 h**. La garderie peut changer sa valeur par défaut, et chaque installation peut avoir la sienne.
+
+Chaque paramètre déclare dans le code les niveaux où il peut être changé et ses bornes (ex. la 2FA de la direction ne peut être désactivée à aucun niveau). Les changements sont journalisés.
+
+### 12.2 Plusieurs langues
 
 Décidé le 2026-12-08 : l'application est **multilingue**, en commençant par le français (Québec).
 
@@ -521,7 +603,7 @@ Décidé le 2026-12-08 : l'application est **multilingue**, en commençant par l
 - **Ce qui n'est pas traduit** : les textes écrits par les gens (messages, mots du personnel, notes au dossier) restent dans leur langue d'origine.
 - **Contrôles** : la CI refuse une clé de traduction manquante dans une langue active, et un test en **pseudo-langue** (textes allongés et accentués) repère les textes écrits en dur et les mises en page qui débordent.
 
-### 11.2 Hébergement et déploiement
+### 12.3 Hébergement et déploiement
 
 Décidé le 2026-12-08 : **en local avec Docker Compose** pour le moment, et des **manifestes Kubernetes maintenus** au cas où.
 
@@ -535,29 +617,31 @@ Décidé le 2026-12-08 : **en local avec Docker Compose** pour le moment, et des
 
 ---
 
-## 12. Choix ouverts et recommandations
+## 13. Choix ouverts et recommandations
 
 | # | Question | Options | Recommandation |
 |---|---|---|---|
 | 1 | ✅ **Isolation des garderies** | Décidé : base partagée, installation dédiée possible plus tard pour une très grosse garderie (section 8.2). | — |
 | 2 | ✅ **Qui configure les rôles** | Décidé : chaque garderie, seulement par son administrateur (section 5). | — |
-| 3 | ✅ **Accès de soutien** | Décidé : « en tant que », lecture seule, fin après 5 minutes d'inactivité, sans autorisation préalable de la garderie mais journalisé, droits séparés selon le type de soutien (section 6.4). | Garder aussi une durée maximale absolue (1 heure, réglable). |
+| 3 | ✅ **Accès de soutien** | Décidé : « en tant que », lecture seule, fin après 5 minutes d'inactivité, sans autorisation préalable de la garderie mais journalisé, droits séparés selon le type de soutien (section 6.5). | Garder aussi une durée maximale absolue (1 heure, réglable). |
 | 4 | ✅ **Forme de la couche application** | Décidé : un gestionnaire par cas d'utilisation, regroupés par fonctionnalité, avec décorateurs (autorisation, validation, audit). Sans MediatR (licence commerciale depuis 2025) : un petit répartiteur maison. | — |
 | 5 | ✅ **Style d'API** | Décidé : API minimales, **bien rangées** (section 3.1). | — |
 | 6 | **Lectures** | Tout passer par les dépôts · des classes de lecture dédiées aux écrans | **Écritures par les dépôts, lectures par des classes dédiées.** Pour modifier, on charge l'objet métier complet (ex. un `Enfant` avec ses règles) par son dépôt. Pour afficher un écran, une classe de lecture (ex. `IJournalLectures.JourneePourParentAsync`) va chercher seulement les colonnes affichées, directement dans le format de l'écran. Plus rapide, et chaque public a son format : celui du parent n'a même pas de champ pour les notes au dossier. Les **formats de lecture (DTO) et les interfaces des classes de lecture sont définis dans la couche application**; leurs implémentations (requêtes EF Core) sont dans l'infrastructure. L'API renvoie ces DTO tels quels. |
-| 7 | ✅ **Identité** | Décidé : ASP.NET Core Identity (passkeys, 2FA), plus des fournisseurs externes configurables dans l'application, au minimum Microsoft, liés à un compte interne (section 6.6). | — |
+| 7 | ✅ **Identité** | Décidé : ASP.NET Core Identity (passkeys, 2FA), plus des fournisseurs externes configurables dans l'application, au minimum Microsoft, liés à un compte interne (section 6.7). | — |
 | 8 | ✅ **Tâches de fond** | Décidé : processus `Nidly.Worker` séparé dès le départ. | — |
 | 9 | ✅ **Dépôt** | Décidé pour le moment : un seul dépôt (backend, frontend, e2e). | — |
 | 10 | ✅ **Projets par couche** | Décidé : un projet par couche, avec un dossier par fonctionnalité (plus le projet propre à PostgreSQL, section 8.1). Une couche sera découpée par domaine métier seulement si elle devient trop grosse. | — |
-| 11 | **Réaction aux actions automatisées** | Journaliser seulement · ralentir · bloquer | **Réaction progressive** (section 6.5) : journaliser, puis ralentir, puis réauthentifier, puis suspendre la session avec alerte. Seuils réglés d'abord en mode observation, pour éviter de bloquer une éducatrice rapide. |
-| 12 | ✅ **Hébergement** | Décidé : en local avec Docker Compose pour le moment; manifestes Kubernetes maintenus au cas où (section 11.2). | — |
-| 13 | ✅ **2FA** | Décidé : obligatoire par défaut pour le personnel, réglable par garderie, toujours obligatoire pour la direction et l'administration (section 6.6). | — |
-| 14 | ✅ **Langues** | Décidé : multilingue, langue par défaut par garderie, préférence de langue par utilisateur (section 11.1). | — |
+| 11 | **Réaction aux actions automatisées** | Journaliser seulement · ralentir · bloquer | **Réaction progressive** (section 6.6) : journaliser, puis ralentir, puis réauthentifier, puis suspendre la session avec alerte. Seuils réglés d'abord en mode observation, pour éviter de bloquer une éducatrice rapide. |
+| 12 | ✅ **Hébergement** | Décidé : en local avec Docker Compose pour le moment; manifestes Kubernetes maintenus au cas où (section 12.3). | — |
+| 13 | ✅ **2FA** | Décidé : obligatoire par défaut pour le personnel, réglable par garderie, toujours obligatoire pour la direction et l'administration (section 6.7). | — |
+| 14 | ✅ **Langues** | Décidé : multilingue, langue par défaut par garderie, préférence de langue par utilisateur (section 12.2). | — |
+| 15 | ✅ **Mode hors ligne** | Décidé : prévu dès le départ, avec file de commandes et synchronisation (section 9). | — |
+| 16 | ✅ **Délai des prévisions** | Décidé : la veille à 18 h par défaut, réglable par garderie puis par installation (section 12.1). | — |
 
 ---
 
-## 13. Prochaines étapes proposées
+## 14. Prochaines étapes proposées
 
-1. Valider cette proposition et les choix de la section 12. Les questions à valider sur le terrain sont dans `docs/QUESTIONS_GARDERIE_PILOTE.md`.
+1. Valider cette proposition et les choix de la section 13. Les questions à valider sur le terrain sont dans `docs/QUESTIONS_GARDERIE_PILOTE.md`.
 2. Créer le squelette : solution, projets vides, `Directory.Build.props` avec les analyseurs stricts, Aspire, tests d'architecture, CI (build, linters, tests, couverture, CodeQL).
 3. Implémenter les garderies, les affectations, les droits, les rôles par défaut avec leurs garde-fous et le pipeline de décorateurs, puis un premier cas d'utilisation complet (F1 : inviter un tuteur et le lier à un enfant), de la base jusqu'à l'écran, avec tous les types de tests. Ce premier parcours sert de modèle pour les suivants.
