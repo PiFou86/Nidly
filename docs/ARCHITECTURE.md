@@ -205,12 +205,14 @@ Ces rôles sont créés à l'installation de la plateforme. Ils reprennent la ma
 
 | Rôle (type) | Fiche · lire | Fiche · modifier | Prévisions · déclarer | Présences · pointer | Présences · valider |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Tuteur (Famille) | E | E ❓ (contacts) | E | ❓ | — |
+| Tuteur (Famille) | E | 🔒 | E (dates futures) | 🔒 | 🔒 |
 | Ancien tuteur (Famille) | — | — | — | — | — |
 | Éducatrice (Personnel) | G | — | — | G | G |
 | Direction d'installation (Personnel) | I | I | I | I | I |
 | Administration de la garderie (Personnel) | T | T | T | T | T |
 | Administrateur de la solution (Plateforme) | 🔒 | 🔒 | 🔒 | 🔒 | 🔒 |
+
+Décidé le 2026-12-08 : un parent **ne modifie pas la fiche** de son enfant. Il **inscrit les prévisions de présence**, mais ne touche **jamais aux présences passées** ni aux présences réelles. C'est un garde-fou (🔒) et une règle du domaine : une prévision ne peut viser qu'une date à venir (le délai limite exact reste à décider), et une présence passée ne se corrige que par le personnel, avec une trace.
 
 **Journal, messagerie et incidents**
 
